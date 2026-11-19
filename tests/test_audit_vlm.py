@@ -89,6 +89,26 @@ class ReparseTest(unittest.TestCase):
         self.assertIsNone(vlm._reparse(None, Path("1.png")))
 
 
+class PromptTest(unittest.TestCase):
+    def setUp(self):
+        try:
+            import src.baseline.gemma as gemma
+        except ImportError:
+            self.skipTest("needs src.baseline.gemma")
+        self.gemma = gemma
+        self.addCleanup(vlm.use_prompt, "v1")
+
+    def test_v2_shows_several_values_per_series(self):
+        prompt = vlm.use_prompt("v2")
+        self.assertIn('"values":[1,2,3]', prompt)
+        self.assertIn("exactly one value per category", prompt)
+        self.assertEqual(self.gemma.EXTRACTION_PROMPT, prompt)
+
+    def test_v1_is_the_extractor_prompt(self):
+        vlm.use_prompt("v2")
+        self.assertIn('"values":[1]}]}', vlm.use_prompt("v1"))
+
+
 class FallbackTest(unittest.TestCase):
     def test_gemma_is_used_only_when_the_pipeline_blocks(self):
         self.assertTrue(vlm.combine(pipeline_built=False, pipeline_correct=False, vlm_correct=True))

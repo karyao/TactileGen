@@ -44,6 +44,35 @@ import audit_e2e as audit  # noqa: E402  same chart selection, ground truth and 
 
 STOP_AFTER = 10   # stop when the first charts of a run all fail: something systematic
 
+# Gemma 3 4B copies the one-category, one-value example of the extractor's
+# prompt (v1): it returns one value per series, or puts several series' keys in
+# one object, and the strict parser rejects the chart. v2 is the same prompt
+# with a three-category, two-series example and that rule spelled out.
+PROMPT_V1_EXAMPLE = ('{"chart_type":"vbar_categorical","title":null,"x_axis_title":null,\n'
+                     ' "y_axis_title":null,"categories":["Category"],"series":[{"name":null,"values":[1]}]}')
+PROMPT_V2_EXAMPLE = ('{"chart_type":"vbar_categorical","title":null,"x_axis_title":null,\n'
+                     ' "y_axis_title":null,"categories":["A","B","C"],\n'
+                     ' "series":[{"name":"Series 1","values":[1,2,3]},{"name":"Series 2","values":[4,5,6]}]}')
+PROMPT_V2_RULE = ("Each series is its own object in the series array, and each visible series has\n"
+                  "exactly one value per category, so its values list is as long as categories.\n")
+
+
+def use_prompt(version: str) -> str:
+    """Point the extractor at prompt ``version`` ("v1" = the extractor's own)."""
+    import src.baseline.gemma as gemma
+
+    if not hasattr(gemma, "_ORIGINAL_PROMPT"):
+        gemma._ORIGINAL_PROMPT = gemma.EXTRACTION_PROMPT
+    prompt = gemma._ORIGINAL_PROMPT
+    if version == "v2":
+        if PROMPT_V1_EXAMPLE not in prompt:
+            raise SystemExit("The extractor's prompt changed; update PROMPT_V1_EXAMPLE.")
+        prompt = prompt.replace(PROMPT_V1_EXAMPLE, PROMPT_V2_EXAMPLE).replace(
+            "chart_type must be", PROMPT_V2_RULE + "chart_type must be", 1)
+        gemma.PROMPT_VERSION = "gemma-chart-v1-audit-v2"
+    gemma.EXTRACTION_PROMPT = prompt
+    return prompt
+
 
 # --- step 1: run Gemma -----------------------------------------------------------
 
@@ -68,6 +97,7 @@ def select(annotations: Path, orientations: list[str], limit: int | None, seed: 
 def cmd_run(args) -> None:
     from src.baseline.gemma import GemmaChartExtractor, GemmaExtractionError
 
+    use_prompt(args.prompt)
     records = select(args.annotations, args.orientations, args.limit, args.seed, args.subset)
     args.cache.mkdir(parents=True, exist_ok=True)
     (args.cache / "run_settings.json").write_text(json.dumps({
@@ -75,7 +105,7 @@ def cmd_run(args) -> None:
         "model_id": args.model_id, "dtype": "float32" if args.split_gpus and args.dtype == "auto"
         else args.dtype, "split_gpus": args.split_gpus, "max_new_tokens": args.max_new_tokens,
         "orientations": args.orientations, "limit": args.limit, "seed": args.seed,
-        "subset": args.subset, "charts": len(records)}, indent=2) + "\n", encoding="utf-8")
+        "subset": args.subset, "prompt": args.prompt, "charts": len(records)}, indent=2) + "\n", encoding="utf-8")
     todo = [r for r in records if not _done(args.cache / f"{r['image_index']}.pkl")]
     print(f"{len(records)} charts selected, {len(todo)} to run (new or failed before)", flush=True)
     extractor = GemmaChartExtractor(model_id=args.model_id, device=args.device, dtype=args.dtype,
@@ -321,6 +351,8 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--device", default="auto")
     run.add_argument("--dtype", default="auto")
     run.add_argument("--max-new-tokens", type=int, default=1024)
+    run.add_argument("--prompt", choices=("v1", "v2"), default="v2",
+                     help="v1: the extractor's own prompt; v2: with a multi-value example")
     run.add_argument("--split-gpus", action="store_true",
                      help="spread the model over all GPUs (float32 on two T4s)")
     report = sub.add_parser("report", help="score the cached charts against the ground truth")
