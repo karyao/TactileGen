@@ -76,11 +76,9 @@ class ReparseTest(unittest.TestCase):
             self.skipTest("needs src.baseline.vlm_response")
 
     def test_end_of_turn_marker_after_the_json_is_removed(self):
-        raw = ('```json
-{"chart_type":"vbar_categorical","title":"Test","x_axis_title":null,'
+        raw = ('```json\n{"chart_type":"vbar_categorical","title":"Test","x_axis_title":null,'
                '"y_axis_title":null,"categories":["A","B"],"series":[{"name":null,"values":[3,7]}]}'
-               '
-```<end_of_turn>')
+               '\n```<end_of_turn>')
         chart = vlm._reparse(raw, Path("1.png"))
         self.assertEqual(chart.categories, ("A", "B"))
         self.assertEqual(chart.series[0].values, (3.0, 7.0))
