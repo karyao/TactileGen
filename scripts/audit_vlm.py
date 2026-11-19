@@ -20,7 +20,8 @@ Two steps (Gemma needs a GPU; see notebooks/kaggle_vlm_audit.ipynb):
 
 ``--limit`` and ``--seed`` must match the pipeline audit so the charts are the
 same; ``--subset`` then takes a fixed random share of them per orientation.
-``run`` is resumable: charts already in the cache are skipped.
+``run`` is resumable: charts Gemma already answered are skipped and failed
+ones are retried. It stops if the first 3 charts of a run all fail.
 """
 
 from __future__ import annotations
@@ -41,7 +42,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import audit_e2e as audit  # noqa: E402  same chart selection, ground truth and rules
 
-ORIENTATION_OF_TYPE = {"vbar_categorical": "vertical", "hbar_categorical": "horizontal"}
+STOP_AFTER = 3   # stop when the first charts of a run all fail: Gemma is not working
 
 
 # --- step 1: run Gemma -----------------------------------------------------------
@@ -75,12 +76,13 @@ def cmd_run(args) -> None:
         else args.dtype, "split_gpus": args.split_gpus, "max_new_tokens": args.max_new_tokens,
         "orientations": args.orientations, "limit": args.limit, "seed": args.seed,
         "subset": args.subset, "charts": len(records)}, indent=2) + "\n", encoding="utf-8")
-    todo = [r for r in records if not (args.cache / f"{r['image_index']}.pkl").exists()]
-    print(f"{len(records)} charts selected, {len(todo)} to run", flush=True)
+    todo = [r for r in records if not _done(args.cache / f"{r['image_index']}.pkl")]
+    print(f"{len(records)} charts selected, {len(todo)} to run (new or failed before)", flush=True)
     extractor = GemmaChartExtractor(model_id=args.model_id, device=args.device, dtype=args.dtype,
                                     max_new_tokens=args.max_new_tokens)
     if args.split_gpus:
         _load_across_gpus(extractor, args.model_id, args.dtype)
+    failures = 0
     for n, record in enumerate(todo, 1):
         image = args.images / f"{record['image_index']}.png"
         row = {"id": str(record["image_index"]), "chart_type": record["type"], "record": record,
@@ -93,15 +95,25 @@ def cmd_run(args) -> None:
         except GemmaExtractionError as exc:
             row.update(error=str(exc), error_stage=exc.stage, raw_response=exc.raw_response,
                        metadata=exc.metadata)
+            print(f"{row['id']}: failed at {exc.stage}: {exc}", flush=True)
             if exc.stage in ("dependencies", "device", "loading"):
                 raise SystemExit(f"Gemma could not start ({exc.stage}): {exc}")
         row["seconds"] = round(time.time() - start, 2)
+        failures = failures + 1 if row["chart"] is None else 0
+        if failures == n == STOP_AFTER:
+            # Nothing has worked yet: a setup problem, not a hard chart.
+            raise SystemExit(f"The first {STOP_AFTER} charts all failed; see the errors above.")
         target = args.cache / f"{row['id']}.pkl"
         part = target.with_suffix(".tmp")
         part.write_bytes(pickle.dumps(row))
         part.replace(target)
         if n % 25 == 0 or n == len(todo):
             print(f"{n}/{len(todo)} done, last {row['seconds']} s", flush=True)
+
+
+def _done(path: Path) -> bool:
+    """A cached chart that Gemma answered; failures are retried on the next run."""
+    return path.exists() and pickle.loads(path.read_bytes()).get("chart") is not None
 
 
 def _load_across_gpus(extractor, model_id: str, dtype: str) -> None:
