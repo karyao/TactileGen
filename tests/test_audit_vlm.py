@@ -68,6 +68,29 @@ class SelectTest(unittest.TestCase):
         self.assertTrue(all(r in large for r in small))
 
 
+class ReparseTest(unittest.TestCase):
+    def setUp(self):
+        try:
+            import src.baseline.vlm_response  # noqa: F401  on the VLM branch only
+        except ImportError:
+            self.skipTest("needs src.baseline.vlm_response")
+
+    def test_end_of_turn_marker_after_the_json_is_removed(self):
+        raw = ('```json
+{"chart_type":"vbar_categorical","title":"Test","x_axis_title":null,'
+               '"y_axis_title":null,"categories":["A","B"],"series":[{"name":null,"values":[3,7]}]}'
+               '
+```<end_of_turn>')
+        chart = vlm._reparse(raw, Path("1.png"))
+        self.assertEqual(chart.categories, ("A", "B"))
+        self.assertEqual(chart.series[0].values, (3.0, 7.0))
+
+    def test_other_bad_responses_stay_failures(self):
+        self.assertIsNone(vlm._reparse('{"chart_type": <end_of_turn>', Path("1.png")))
+        self.assertIsNone(vlm._reparse("not json", Path("1.png")))
+        self.assertIsNone(vlm._reparse(None, Path("1.png")))
+
+
 class FallbackTest(unittest.TestCase):
     def test_gemma_is_used_only_when_the_pipeline_blocks(self):
         self.assertTrue(vlm.combine(pipeline_built=False, pipeline_correct=False, vlm_correct=True))
