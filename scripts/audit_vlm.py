@@ -48,8 +48,9 @@ ORIENTATION_OF_TYPE = {"vbar_categorical": "vertical", "hbar_categorical": "hori
 
 def select(annotations: Path, orientations: list[str], limit: int | None, seed: int,
            subset: int | None) -> list[dict]:
-    """The charts ``audit_e2e.py run`` picks for these settings, then ``subset``
-    of them per orientation, chosen with the same seed."""
+    """The charts ``audit_e2e.py run`` picks for these settings, then the first
+    ``subset`` of them per orientation in a fixed shuffle, so a smaller subset
+    is always part of a larger one."""
     types = [t for t, o in audit.CHART_TYPES.items() if o in orientations]
     records = audit._select(annotations, types, limit, seed)
     if subset is None:
@@ -58,9 +59,8 @@ def select(annotations: Path, orientations: list[str], limit: int | None, seed: 
     chosen = []
     for chart_type in types:
         of_type = [r for r in records if r["type"] == chart_type]
-        if subset < len(of_type):
-            of_type = sorted(rng.sample(of_type, subset), key=lambda r: r["image_index"])
-        chosen += of_type
+        rng.shuffle(of_type)
+        chosen += sorted(of_type[:subset], key=lambda r: r["image_index"])
     return chosen
 
 

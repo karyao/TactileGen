@@ -52,6 +52,22 @@ class ScoreChartTest(unittest.TestCase):
         self.assertTrue(vlm.score_chart(chart, truth)["correct"])
 
 
+class SelectTest(unittest.TestCase):
+    def test_a_smaller_subset_is_part_of_a_larger_one(self):
+        records = [{"type": t, "image_index": i} for i in range(40)
+                   for t in ("vbar_categorical", "hbar_categorical")]
+        original = vlm.audit._select
+        vlm.audit._select = lambda annotations, types, limit, seed: records
+        try:
+            small = vlm.select(None, ["vertical", "horizontal"], 2000, 0, 3)
+            large = vlm.select(None, ["vertical", "horizontal"], 2000, 0, 10)
+        finally:
+            vlm.audit._select = original
+        self.assertEqual(len(small), 6)
+        self.assertEqual(len(large), 20)
+        self.assertTrue(all(r in large for r in small))
+
+
 class FallbackTest(unittest.TestCase):
     def test_gemma_is_used_only_when_the_pipeline_blocks(self):
         self.assertTrue(vlm.combine(pipeline_built=False, pipeline_correct=False, vlm_correct=True))
