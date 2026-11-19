@@ -21,7 +21,7 @@ Two steps (Gemma needs a GPU; see notebooks/kaggle_vlm_audit.ipynb):
 ``--limit`` and ``--seed`` must match the pipeline audit so the charts are the
 same; ``--subset`` then takes a fixed random share of them per orientation.
 ``run`` is resumable: charts Gemma already answered are skipped and failed
-ones are retried. It stops if the first 3 charts of a run all fail.
+ones are retried. It stops if the first 10 charts of a run all fail.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import audit_e2e as audit  # noqa: E402  same chart selection, ground truth and rules
 
-STOP_AFTER = 3   # stop when the first charts of a run all fail: Gemma is not working
+STOP_AFTER = 10   # stop when the first charts of a run all fail: something systematic
 
 
 # --- step 1: run Gemma -----------------------------------------------------------
@@ -100,6 +100,8 @@ def cmd_run(args) -> None:
                 row.update(chart=chart, error=None, error_stage=None, end_marker_stripped=True)
         if row["chart"] is None and row["error"]:
             print(f"{row['id']}: failed at {row['error_stage']}: {row['error']}", flush=True)
+            if row["raw_response"]:
+                print("    Gemma wrote:", repr(row["raw_response"][:400]), flush=True)
             if row["error_stage"] in ("dependencies", "device", "loading"):
                 raise SystemExit(f"Gemma could not start ({row['error_stage']}): {row['error']}")
         row["seconds"] = round(time.time() - start, 2)
