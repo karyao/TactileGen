@@ -44,7 +44,7 @@ def test_uncertainty_skips_every_downstream_call(image_path, diagnostic, prefere
     raw = DetectionFrame("input/chart.png", 100, 80, (TITLE, *bars))
     diagnostics = AnalysisDiagnostics(settings={}) if diagnostic else None
     factory = Mock()
-    names = ("TesseractBackend", "run_ocr", "filter_bars_by_legend",
+    names = ("run_ocr", "filter_bars_by_legend",
              "reconstruct_vbar", "reconstruct_hbar", "cut_off_flags", "check_completeness")
     with ExitStack() as stack:
         stack.enter_context(patch("src.gradio_ui.analysis.run_detection", return_value=raw))
