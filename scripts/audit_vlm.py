@@ -125,9 +125,6 @@ def cmd_run(args) -> None:
         except GemmaExtractionError as exc:
             row.update(error=str(exc), error_stage=exc.stage, raw_response=exc.raw_response,
                        metadata=exc.metadata)
-            chart = _reparse(exc.raw_response, image) if exc.stage == "parsing" else None
-            if chart is not None:
-                row.update(chart=chart, error=None, error_stage=None, end_marker_stripped=True)
         if row["chart"] is None and row["error"]:
             print(f"{row['id']}: failed at {row['error_stage']}: {row['error']}", flush=True)
             if row["raw_response"]:
@@ -145,30 +142,6 @@ def cmd_run(args) -> None:
         part.replace(target)
         if n % 25 == 0 or n == len(todo):
             print(f"{n}/{len(todo)} done, last {row['seconds']} s", flush=True)
-
-
-END_MARKERS = ("<end_of_turn>", "<eos>")
-
-
-def _reparse(raw: str | None, image: Path):
-    """Gemma's chart when the only problem is an end-of-turn marker left after
-    the JSON (some checkpoints' tokenizers do not mark it special, so decoding
-    keeps it). Parsed with the extractor's own strict parser; None otherwise."""
-    from src.baseline.vlm_response import parse_chart_response
-
-    if not raw:
-        return None
-    text = raw.strip()
-    stripped = False
-    while text.endswith(END_MARKERS):
-        marker = next(m for m in END_MARKERS if text.endswith(m))
-        text, stripped = text[: -len(marker)].rstrip(), True
-    if not stripped:
-        return None
-    try:
-        return parse_chart_response(text, image=image, source_key=f"plotqa/{image.name}").chart
-    except ValueError:
-        return None
 
 
 def _done(path: Path) -> bool:
@@ -255,7 +228,6 @@ def cmd_report(args) -> None:
         truth = audit.ground_truth(data["record"])
         row = {"chart_id": data["id"], "orientation": truth["orientation"],
                "seconds": data.get("seconds"), "error_stage": data.get("error_stage") or "",
-               "end_marker_stripped": bool(data.get("end_marker_stripped")),
                **score_chart(data.get("chart"), truth)}
         pipeline = args.pipeline_cache / path.name if args.pipeline_cache else None
         if pipeline is not None and pipeline.exists():
@@ -323,9 +295,6 @@ def cmd_report(args) -> None:
         if stages:
             lines += ["", "Gemma returned no chart: " + ", ".join(
                 f"{stage} {count}" for stage, count in stages.most_common()) + "."]
-        stripped = sum(r["end_marker_stripped"] for r in part)
-        lines += ["", f"{stripped} answers had an end-of-turn marker after the JSON, "
-                  "removed before parsing."]
         seconds = sorted(r["seconds"] for r in part if r["seconds"] is not None)
         if seconds:
             lines += ["", f"Median {seconds[len(seconds) // 2]:.1f} s per chart.", ""]
