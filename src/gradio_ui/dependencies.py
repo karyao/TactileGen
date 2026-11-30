@@ -39,4 +39,6 @@ def launch_app(demo, **kwargs):
     for name in ("run_history", "enable_monitoring"):
         if name in parameters or accepts_kwargs:
             kwargs[name] = False
+        else:
+            kwargs.pop(name, None)
     return demo.launch(**kwargs)

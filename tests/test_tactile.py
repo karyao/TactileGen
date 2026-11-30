@@ -1592,7 +1592,7 @@ class Pipeline(unittest.TestCase):
     def test_tesseract_and_hybrid_keep_category_reread(self):
         image = mock.sentinel.image
         raw = detection_frame(vertical=(0.9, 0.9, 0.9))
-        reconstructed = pipeline_spec()
+        reconstructed = pipeline_spec(categories=["2001", "|", "2003"])
         for engine in ("tesseract", "hybrid"):
             with self.subTest(engine=engine):
                 with (
