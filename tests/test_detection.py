@@ -400,6 +400,14 @@ class YoloBaselineTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid model class ID"):
             detection_frame(yolo_fake_result("test/1.png", [[0, 0, 1, 1]], [15], [0.5]), "test/1.png")
 
+    def test_box_with_no_area_inside_the_image_is_skipped(self):
+        # A box on the right edge clips to zero width; it used to fail the contract.
+        result = yolo_fake_result("test/1.png", [[10, 20, 30, 80], [100, 10, 104, 50], [40, 5, 60, 9]],
+                                  [1, 1, 4], [0.9, 0.4, 0.7])
+        frame = detection_frame(result, "test/1.png")
+        self.assertEqual([item.id for item in frame.detections], ["det-00001", "det-00002"])
+        self.assertEqual([item.role for item in frame.detections], ["vertical_bar", "chart_title"])
+
     def test_evaluation_scores_bars_and_saves_contract(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

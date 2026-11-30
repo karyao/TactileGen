@@ -127,21 +127,27 @@ def _safe_filename(name: str) -> str:
 
 
 def detection_frame(result, source_key: str) -> DetectionFrame:
-    """Adapt an Ultralytics result to the shared pixel-coordinate contract."""
+    """Adapt an Ultralytics result to the shared pixel-coordinate contract.
+
+    Boxes are clipped to the image; a box with no area left after clipping
+    (for example one lying on the image edge) is skipped, since the contract
+    rejects it and it marks nothing."""
     height, width = result.orig_shape
     boxes = result.boxes
     detections = []
-    for index, (xyxy, class_id, confidence) in enumerate(zip(
+    for xyxy, class_id, confidence in zip(
         boxes.xyxy.cpu().tolist(), boxes.cls.cpu().tolist(), boxes.conf.cpu().tolist(),
         strict=True,
-    )):
+    ):
         if int(class_id) != class_id or not 0 <= int(class_id) < len(CLASS_NAMES):
             raise ValueError(f"Invalid model class ID: {class_id}")
         x1, y1, x2, y2 = xyxy
-        box = Box(max(0.0, min(x1, width)), max(0.0, min(y1, height)),
-                  max(0.0, min(x2, width)), max(0.0, min(y2, height)))
-        detections.append(Detection(f"det-{index + 1:05d}", CLASS_NAMES[int(class_id)],
-                                    box, float(confidence)))
+        x1, x2 = max(0.0, min(x1, width)), max(0.0, min(x2, width))
+        y1, y2 = max(0.0, min(y1, height)), max(0.0, min(y2, height))
+        if x2 <= x1 or y2 <= y1:
+            continue
+        detections.append(Detection(f"det-{len(detections) + 1:05d}", CLASS_NAMES[int(class_id)],
+                                    Box(x1, y1, x2, y2), float(confidence)))
     return DetectionFrame(source_key, width, height, tuple(detections))
 
 
