@@ -24,9 +24,10 @@ Open the local URL printed in the terminal. Upload a chart, analyze it, review
 its text and values, and generate tactile SVGs.
 
 - **OCR:** RapidOCR is the default and may download models on first use. Choose
-  RapidOCR or Tesseract in the **OCR engine** dropdown. Tesseract requires its
-  executable and language packs installed; start with `--ocr tesseract` to select
-  it by default. **Tesseract language** applies only to Tesseract.
+  RapidOCR, Tesseract, or Hybrid in the **OCR engine** dropdown. Hybrid runs both
+  engines. Tesseract and Hybrid require the Tesseract executable and language
+  packs; use `--ocr hybrid` to select Hybrid at startup. **Tesseract language**
+  also applies to Hybrid. The review panel flags potentially hidden bars.
 - **Bar orientation:** leave **Auto** selected, or choose **Vertical** or
   **Horizontal** and analyze again if the direction is unclear. The result shows
   the selected direction, automatic/manual source, and suppressed detection count.
@@ -60,20 +61,22 @@ python -m src.baseline.yolo_bars predict --image chart.png \
 `predict`, `evaluate`, and `validate` accept `--imgsz` (default 640, maximum 1280).
 Evaluation records the requested size in `metrics.json`.
 
-**Read detected text:** standalone OCR defaults to Tesseract; use
-`--engine rapidocr` to select RapidOCR, as below.
+**Read detected text:** standalone OCR defaults to RapidOCR. Use
+`--engine tesseract` to select Tesseract.
 
 ```bash
-python -m src.ocr --engine rapidocr --image chart.png \
+python -m src.ocr --image chart.png \
   --detections output/demo/chart_detections.json --output output/demo/chart_ocr.json
 ```
 
 **Generate tactile SVGs:** the image pipeline uses the vertical + horizontal
-checkpoint and defaults to Tesseract. Add `--ocr rapidocr` to use RapidOCR.
+checkpoint and defaults to RapidOCR. Use `--ocr tesseract` or `--ocr hybrid`
+to select another engine. The Tesseract category reread runs only for those
+two selections.
 It prompts for missing text or reports why a chart cannot be reconstructed.
 
 ```bash
-python -m src.tactile.pipeline --image chart.png --ocr rapidocr \
+python -m src.tactile.pipeline --image chart.png \
   --output output/tactile/chart.svg
 ```
 
@@ -96,12 +99,31 @@ Experiments use [PlotQA](https://github.com/NiteshMethani/PlotQA/blob/master/Plo
 which must be downloaded separately. Detection and OCR scores measure individual
 stages, not the accuracy or tactile readability of the final graphic.
 
+### Braille translation validation
+
+TactileGen's uncontracted UEB encoder was checked against Liblouis 3.39.0
+using the `en-ueb-g1.ctb` table on commit `f996418b972fea350fef71f51a6ab62099ca3dfb`.
+
+| Check | Comparison | Result |
+| --- | --- | --- |
+| Forward translation | TactileGen and Liblouis produce the same braille cells for demo chart labels. | 63 of 63 unique labels matched |
+| Round trip | Liblouis back-translates TactileGen's braille to the original label, with whitespace normalized. | 83 of 83 unique labels matched |
+
+These results cover the tested labels. They do not measure OCR accuracy, chart
+reconstruction accuracy, or physical tactile readability. See the
+[tactile output guide](docs/tactile.md#braille-translation-validation) for
+the test scope and details.
+
+### Documentation
+
 - [Dataset setup](docs/dataset_setup.md) — repeatable PlotQA and ChartQA downloads.
 - [End-to-end audit](docs/e2e_audit.md) — how many PlotQA charts come out right, and why the rest fail.
 - [Experiments and reproduction](docs/experiments.md) — datasets, detection results,
   training, and evaluation commands.
 - [YOLO ablation benchmark](docs/ablation_benchmark.md) — model comparisons.
 - [OCR comparison](docs/ocr_comparison.md) — Tesseract and RapidOCR results.
+- [Gemma baseline](docs/gemma_baseline.md) — optional image-to-chart Python API, CLI, and diagnostic artifacts.
+- [Remote Gemma workflow](docs/gemma_remote_workflow.md) — copy an image, start the app, and connect through SSH.
 - [Tactile output](docs/tactile.md) — layouts, BANA references, and limitations.
 - [Analysis diagnostics](docs/analysis_diagnostics.md) — reports and troubleshooting.
 - [Stage contracts](docs/contracts.md) and [Gradio structure](docs/gradio_structure.md)

@@ -1,9 +1,10 @@
 """App-owned, lazy OCR backends shared by serialized analysis requests."""
 
 from src.gradio_ui.settings import DEFAULT_OCR_ENGINE
+from src.ocr.config import CHART_OCR_ENGINES
 
 
-OCR_ENGINES = ("rapidocr", "tesseract")
+OCR_ENGINES = CHART_OCR_ENGINES
 
 
 class OCRBackendResolver:
@@ -25,6 +26,10 @@ class OCRBackendResolver:
                 from src.ocr.rapidocr import RapidOCRBackend
 
                 backend = RapidOCRBackend()
+            elif engine == "hybrid":
+                from src.ocr.hybrid import HybridBackend
+
+                backend = HybridBackend()
             else:
                 from src.ocr.tesseract import TesseractBackend
 

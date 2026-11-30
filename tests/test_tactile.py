@@ -3,6 +3,7 @@
 from contextlib import redirect_stdout
 from dataclasses import replace
 import io
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -487,6 +488,51 @@ class RuleTest(unittest.TestCase):
         self.assertAlmostEqual(LABEL_MAX_GAP, 6.35)
 
 
+class KeyOwnerDistanceTest(unittest.TestCase):
+    """label_owner_distance: a key entry is measured by its first line (BANA §5.8.4.3 puts
+    runovers in cell 8, further than 1/4 inch from the sample); graphic labels by every label."""
+
+    NAME = "Net savings(excluding particulate emission damage)"   # wraps to two key lines
+
+    def setUp(self):
+        self.layout = layout_vertical_bar_chart(VerticalBarChart(
+            "demo/key.png", "Savings", "Years", "Savings", ("2003", "2004", "2005"),
+            (BarSeries(self.NAME, (1.0, 2.0, 3.0)), BarSeries("Net National savings", (3.0, 2.0, 1.0)))))
+
+    def owner_ids(self, layout):
+        return [v.element_ids for v in check_layout(layout) if v.rule.id == "label_owner_distance"]
+
+    def key_lines(self, layout, series=0):
+        return sorted((l for l in layout.labels if l.owner_id == f"key-sample-{series}"),
+                      key=lambda l: l.y)
+
+    def test_a_wrapped_key_entry_with_a_cell_8_runover_passes(self):
+        lines = self.key_lines(self.layout)
+        self.assertEqual(len(lines), 2)
+        sample = self.layout.by_id("key-sample-0")
+        self.assertGreater(lines[1].bounds.gap(sample.bounds), LABEL_MAX_GAP)   # runover is far
+        self.assertEqual(self.owner_ids(self.layout), [])
+
+    def test_a_key_entry_whose_first_line_is_too_far_from_its_sample_still_fails(self):
+        first = self.key_lines(self.layout)[0]
+        moved = tuple(replace(l, x=l.x + 2 * LABEL_MAX_GAP) if l is first else l
+                      for l in self.layout.labels)
+        self.assertEqual(self.owner_ids(replace(self.layout, labels=moved)),
+                         [(first.id, "key-sample-0")])
+
+    def test_a_graphic_label_too_far_from_its_owner_still_fails(self):
+        category = next(l for l in self.layout.labels if l.role == "category")
+        moved = tuple(replace(l, y=l.y + 2 * LABEL_MAX_GAP) if l is category else l
+                      for l in self.layout.labels)
+        self.assertIn((category.id, "axis-x"), self.owner_ids(replace(self.layout, labels=moved)))
+
+    def test_every_line_of_a_graphic_label_is_still_measured(self):
+        heading = [l for l in self.layout.labels if l.role == "y_value"]
+        moved = tuple(replace(l, x=l.x - LABEL_MAX_GAP) if l.role == "y_value" else l
+                      for l in self.layout.labels)
+        self.assertEqual(len(self.owner_ids(replace(self.layout, labels=moved))), len(heading))
+
+
 class ConstantsTest(unittest.TestCase):
     """Spacing constants equal the inch values BANA states."""
 
@@ -656,6 +702,21 @@ class LiblouisRoundTripTest(unittest.TestCase):
 
 
 class SvgTest(unittest.TestCase):
+    def test_zero_valued_bars_have_no_negative_extent(self):
+        series = (BarSeries("A", (0.0, 40.0, 0.2)), BarSeries("B", (10.0, 0.0, 30.0)))
+        for chart_type, lay in ((VerticalBarChart, layout_vertical_bar_chart),
+                                (HorizontalBarChart, layout_horizontal_bar_chart)):
+            chart = chart_type("demo/zero.png", "Zeros", "X", "Y", ("a", "b", "c"), series)
+            layout = lay(chart)
+            self.assertTrue(any(b.height < 0 or b.width < 0 for b in layout.bars), "no bar inside the axis line")
+            root = ElementTree.fromstring(render_svg(layout).split("\n", 1)[1])
+            ns = {"svg": "http://www.w3.org/2000/svg"}
+            rects = root.findall(".//svg:g[@id='bars']/svg:rect", ns)
+            self.assertEqual(len([r for r in rects if r.get("id")]), 6)      # every bar is still drawn
+            for rect in rects:
+                self.assertGreaterEqual(float(rect.get("width")), 0.0)
+                self.assertGreaterEqual(float(rect.get("height")), 0.0)
+
     def test_svg_draws_every_braille_dot(self):
         layout = layout_vertical_bar_chart(load("books_by_grade"))
         root = ElementTree.fromstring(render_svg(layout).split("\n", 1)[1])
@@ -898,6 +959,64 @@ class HorizontalLayoutTest(unittest.TestCase):
         self.assertEqual(horizontal_rule_ids(layout), [])
         self.assertEqual(len([l for l in layout.labels if l.role == "key"
                               and l.category_index is not None and l.id.count("-") == 2]), 7)
+
+    def test_dense_multi_series_chart_moves_the_key_to_its_own_page(self):
+        # 6 years x 2 series is too tight under a title and key (bars < 9.5 mm).
+        years = tuple(str(y) for y in range(2012, 2006, -1))
+        chart = HorizontalBarChart(
+            "demo/5.png", "Balance of payments as percentage of commercial service exports",
+            "Balance of Payment (as % of commercial service exports)", "Year", years,
+            (BarSeries("Transport services", (40.6, 35.2, 32.4, 34.7, 25.8, 23.1)),
+             BarSeries("Travel services", (42.3, 40.8, 39.9, 42.6, 42.8, 38.5))))
+        self.assertIn("bar_width", horizontal_rule_ids(layout_horizontal_bar_chart(chart)))
+        key, graph = layout_horizontal_bar_chart_pages(chart)
+        self.assertEqual((key.page_kind, graph.page_kind), ("key", "graph"))
+        self.assertEqual(len(key.key_samples), 2)
+        self.assertIn(chart.title.split()[0], " ".join(l.text for l in key.labels))
+        self.assertEqual(len(graph.bars), 12)
+        self.assertEqual(graph.key_samples, ())
+        self.assertNotIn("title", {l.role for l in graph.labels})
+        for page in (key, graph):
+            self.assertEqual([r for r in horizontal_rule_ids(page) if r != "overview_first"], [])
+
+    def test_graph_too_dense_for_one_page_is_divided_with_one_scale(self):
+        names = tuple(f"Country {k}" for k in range(12))
+        chart = HorizontalBarChart(
+            "demo/6.png", "Employment", "Share (%)", "Country", names,
+            tuple(BarSeries(f"Group {s}", tuple(float(5 + k + 3 * s) for k in range(12)))
+                  for s in range(3)))
+        pages = layout_horizontal_bar_chart_pages(chart)
+        key, graphs = pages[0], pages[1:]
+        self.assertEqual(key.page_kind, "key")
+        self.assertGreaterEqual(len(graphs), 2)
+        self.assertEqual([g.section for g in graphs], [(k, len(graphs)) for k in range(1, len(graphs) + 1)])
+        # Every bar once, in order, on the same value scale and thickness.
+        self.assertEqual(sum(len(g.bars) for g in graphs), 36)
+        self.assertEqual(len({tuple(l.text for l in by_role(g, "x_value")) for g in graphs}), 1)
+        self.assertEqual(len({round(b.height, 6) for g in graphs for b in g.bars}), 1)
+        self.assertEqual(len({g.plot.x1 for g in graphs}), 1)
+        # Value labels stay on when every part has room for them.
+        self.assertEqual(sum(len(by_role(g, "value")) for g in graphs), 36)
+        notes = " ".join(l.text for l in key.labels if l.role == "note")
+        self.assertIn(f"divided by category into {len(graphs)} parts", notes)
+        self.assertIn("Part 1 of", " ".join(l.text for l in graphs[0].labels if l.role == "note"))
+        for page in pages:
+            self.assertEqual([r for r in horizontal_rule_ids(page) if r != "overview_first"], [])
+
+    def test_single_series_division_keeps_the_title_on_the_first_part(self):
+        names = tuple(f"Item {k}" for k in range(30))
+        chart = HorizontalBarChart("demo/7.png", "Many items", "Count", "Item", names,
+                                   (BarSeries(None, tuple(float(k + 1) for k in range(30))),))
+        pages = layout_horizontal_bar_chart_pages(chart)
+        self.assertGreater(len(pages), 1)
+        self.assertTrue(all(p.page_kind == "graph" for p in pages))
+        self.assertIn("title", {l.role for l in pages[0].labels})
+        self.assertNotIn("title", {l.role for l in pages[1].labels})
+        first_notes = " ".join(l.text for l in pages[0].labels if l.role == "note")
+        self.assertIn("divided by category", first_notes)
+        self.assertEqual(sum(len(p.bars) for p in pages), 30)
+        for page in pages:
+            self.assertEqual([r for r in horizontal_rule_ids(page) if r != "overview_first"], [])
 
     def test_pages_and_svg(self):
         pages = layout_horizontal_bar_chart_pages(BOOKS)
@@ -1208,7 +1327,11 @@ class Pipeline(unittest.TestCase):
             mock.patch("src.detection.load_model", return_value=mock.sentinel.model),
             mock.patch("src.detection.run_detection", return_value=raw),
             mock.patch("src.ocr.run_ocr", return_value=ocr) as ocr_call,
-            mock.patch("src.ocr.tesseract.TesseractBackend", return_value=backend),
+            mock.patch("src.ocr.rapidocr.RapidOCRBackend", return_value=backend),
+            mock.patch("src.ocr.tesseract.TesseractBackend") as tesseract,
+            mock.patch.object(pipeline, "reread_categories") as reread,
+            mock.patch("src.reconstruction.legend_matcher.match_legend_to_bars"),
+            mock.patch("src.bar_filter.drop_unmatched_bars", return_value=None),
             mock.patch(
                 "src.reconstruction.legend_matcher.filter_bars_by_legend",
                 side_effect=lambda image, frame, ocr, **kwargs: LegendFilterResult(frame, mapping)
@@ -1222,12 +1345,14 @@ class Pipeline(unittest.TestCase):
 
         effective = matcher.call_args.args[1]
         self.assertEqual([d.role for d in effective.detections], ["vertical_bar"] * 3)
-        ocr_call.assert_called_once_with(image, effective, backend, "eng")
+        ocr_call.assert_called_once_with(image, effective, backend, "en")
         matcher.assert_called_once_with(image, effective, ocr, bar_role="vertical_bar")
         reconstruct.assert_called_once_with(
             effective, ocr, image, legend_mapping=mapping, mismatched_bar_ids=()
         )
         cut_off.assert_called_once_with(effective, image)
+        tesseract.assert_not_called()
+        reread.assert_not_called()
         self.assertEqual(result, (reconstructed, None, effective))
         self.assertEqual(len(raw.detections), 4)  # raw detections untouched
 
@@ -1423,7 +1548,7 @@ class Pipeline(unittest.TestCase):
             mock.patch("src.detection.load_model", return_value=mock.sentinel.model),
             mock.patch("src.detection.run_detection", return_value=raw),
             mock.patch("src.ocr.run_ocr", return_value=ocr) as ocr_call,
-            mock.patch("src.ocr.tesseract.TesseractBackend", return_value=mock.sentinel.backend),
+            mock.patch("src.ocr.rapidocr.RapidOCRBackend", return_value=mock.sentinel.backend),
             mock.patch("src.reconstruction.legend_matcher.filter_bars_by_legend",
                        side_effect=passthrough_filter) as horizontal_filter,
             mock.patch("src.reconstruction.horizontal.reconstruct_hbar",
@@ -1433,7 +1558,7 @@ class Pipeline(unittest.TestCase):
             result = pipeline.analyse(Path("chart.png"), Path("weights.pt"))
         effective = reconstruct.call_args.args[0]
         self.assertEqual([d.role for d in effective.detections], ["horizontal_bar"] * 3)
-        ocr_call.assert_called_once_with(image, effective, mock.sentinel.backend, "eng")
+        ocr_call.assert_called_once_with(image, effective, mock.sentinel.backend, "en")
         reconstruct.assert_called_once_with(effective, ocr, image,
                                             legend_mapping=passthrough_filter(
                                                 image, effective, ocr, bar_role="horizontal_bar").mapping,
@@ -1457,11 +1582,36 @@ class Pipeline(unittest.TestCase):
         self.assertNotIn("y-value-0", svg)
         self.assertIn("all passed", out.getvalue())
 
-    def test_ocr_engine_defaults_to_tesseract(self):
+    def test_ocr_engine_defaults_to_rapidocr(self):
         args = pipeline.parse_args(["--image", "a.png", "--output", "o.svg"])
-        self.assertEqual(args.ocr, "tesseract")
-        args = pipeline.parse_args(["--image", "a.png", "--output", "o.svg", "--ocr", "rapidocr"])
         self.assertEqual(args.ocr, "rapidocr")
+        for engine in ("tesseract", "hybrid"):
+            args = pipeline.parse_args(["--image", "a.png", "--output", "o.svg", "--ocr", engine])
+            self.assertEqual(args.ocr, engine)
+
+    def test_tesseract_and_hybrid_keep_category_reread(self):
+        image = mock.sentinel.image
+        raw = detection_frame(vertical=(0.9, 0.9, 0.9))
+        reconstructed = pipeline_spec(categories=["2001", "|", "2003"])
+        for engine in ("tesseract", "hybrid"):
+            with self.subTest(engine=engine):
+                with (
+                    mock.patch("cv2.imread", return_value=image),
+                    mock.patch("src.detection.load_model"),
+                    mock.patch("src.detection.run_detection", return_value=raw),
+                    mock.patch.object(pipeline, "_ocr_backend", return_value=(mock.sentinel.backend, "eng")),
+                    mock.patch("src.ocr.run_ocr", return_value=mock.sentinel.ocr),
+                    mock.patch("src.reconstruction.legend_matcher.match_legend_to_bars"),
+                    mock.patch("src.bar_filter.drop_unmatched_bars", return_value=None),
+                    mock.patch("src.reconstruction.legend_matcher.filter_bars_by_legend",
+                               side_effect=passthrough_filter),
+                    mock.patch("src.reconstruction.vertical.reconstruct_vbar",
+                               return_value=reconstructed),
+                    mock.patch.object(pipeline, "reread_categories", return_value=reconstructed) as reread,
+                    mock.patch.object(pipeline, "cut_off_flags", return_value=[]),
+                ):
+                    pipeline.analyse(Path("chart.png"), Path("weights.pt"), ocr_engine=engine)
+                    reread.assert_called_once()
 
     def test_bar_orientation_flag_defaults_and_accepts_manual_choices(self):
         args = pipeline.parse_args(["--image", "a.png", "--output", "o.svg"])
@@ -1495,7 +1645,7 @@ class Pipeline(unittest.TestCase):
             self.assertEqual(code, 0)
         self.assertEqual(seen, ["auto", "horizontal", "vertical"])
 
-    def test_main_binds_ocr_engine_and_forwards_orientation(self):
+    def test_main_binds_analysis_settings_and_forwards_orientation(self):
         with (
             mock.patch.object(pipeline, "run", return_value=0) as run_mock,
             mock.patch.object(pipeline, "analyse",
@@ -1504,6 +1654,8 @@ class Pipeline(unittest.TestCase):
             code = pipeline.main([
                 "--image", "a.png", "--output", "o.svg",
                 "--ocr", "rapidocr", "--bar-orientation", "horizontal",
+                "--confidence", "0.1", "--nms-iou", "0.9", "--imgsz", "960",
+                "--detection-json", "detections.json",
             ])
         self.assertEqual(code, 0)
         analyse_fn = run_mock.call_args.kwargs["analyse_fn"]
@@ -1511,7 +1663,41 @@ class Pipeline(unittest.TestCase):
         analyse_mock.assert_called_once_with(
             "chart.png", "weights.pt",
             ocr_engine="rapidocr", bar_orientation="horizontal",
+            confidence=0.1, nms_iou=0.9, imgsz=960,
+            detection_json=Path("detections.json"),
         )
+
+    def test_analyse_exports_detector_frame_even_when_orientation_is_uncertain(self):
+        from src.contract_io import load_detection_frame
+
+        raw_frame = detection_frame(vertical=(0.11,), horizontal=(0.12,))
+        image_path = Path("chart.png")
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch("cv2.imread", return_value=mock.sentinel.image),
+            mock.patch("src.detection.load_model", return_value=mock.sentinel.model),
+            mock.patch("src.detection.run_detection", return_value=raw_frame) as detect,
+        ):
+            path = Path(tmp) / "debug" / "detections.json"
+            spec, error, frame = pipeline.analyse(
+                image_path, Path("weights.pt"), confidence=0.1, nms_iou=0.9,
+                imgsz=960, detection_json=path,
+            )
+            self.assertEqual(load_detection_frame(path), raw_frame)
+        self.assertIsNone(spec)
+        self.assertIsNotNone(error)
+        self.assertEqual(frame, raw_frame)
+        detect.assert_called_once_with(
+            mock.sentinel.model, image_path, confidence=0.1, nms_iou=0.9, imgsz=960,
+        )
+
+    def test_invalid_detector_settings_are_rejected_before_analysis(self):
+        for option, value in (
+            ("--confidence", "nan"), ("--nms-iou", "1.1"), ("--imgsz", "0"),
+            ("--detection-json", "a.png"), ("--detection-json", "o.svg"),
+        ):
+            with self.subTest(option=option, value=value), self.assertRaises(SystemExit):
+                pipeline.parse_args(["--image", "a.png", "--output", "o.svg", option, value])
 
     def test_manual_bar_orientation_overrides_automatic_selection(self):
         image = mock.sentinel.image
@@ -1525,8 +1711,10 @@ class Pipeline(unittest.TestCase):
             mock.patch("src.detection.load_model", return_value=mock.sentinel.model),
             mock.patch("src.detection.run_detection", return_value=raw),
             mock.patch("src.ocr.run_ocr", return_value=ocr),
-            mock.patch("src.ocr.tesseract.TesseractBackend",
+            mock.patch("src.ocr.rapidocr.RapidOCRBackend",
                        return_value=mock.sentinel.backend),
+            mock.patch("src.reconstruction.legend_matcher.match_legend_to_bars"),
+            mock.patch("src.bar_filter.drop_unmatched_bars", return_value=None),
             mock.patch("src.reconstruction.legend_matcher.filter_bars_by_legend",
                        side_effect=lambda image, frame, ocr, **kwargs: LegendFilterResult(frame, mapping)) as matcher,
             mock.patch("src.reconstruction.vertical.reconstruct_vbar",
@@ -1562,7 +1750,7 @@ class Pipeline(unittest.TestCase):
                     mock.patch("src.detection.load_model",
                                return_value=mock.sentinel.model),
                     mock.patch("src.detection.run_detection", return_value=raw),
-                    mock.patch("src.ocr.tesseract.TesseractBackend") as backend,
+                    mock.patch("src.ocr.rapidocr.RapidOCRBackend") as backend,
                     mock.patch("src.ocr.run_ocr") as ocr,
                     mock.patch("src.reconstruction.legend_matcher.filter_bars_by_legend") as matcher,
                     mock.patch("src.reconstruction.vertical.reconstruct_vbar") as v_reconstruct,
@@ -1631,6 +1819,40 @@ class Pipeline(unittest.TestCase):
         for sample in ("key-sample-0", "key-sample-1", "key-sample-2"):
             self.assertIn(sample, svg)
         self.assertEqual(svg.count('id="bar-'), 3)           # Kenya's three bars only
+
+
+class ReviewFlag(unittest.TestCase):
+    def test_reasons_for_no_visible_bars_and_inferred_zeros(self):
+        spec = make_spec(series=[
+            SeriesSpec("A", "#112233", [10.0, 0.0, 30.0], value_rescued=[False, True, False]),
+            SeriesSpec("B", "#445566", [None, None, None], no_visible_bars=True)])
+        reasons = pipeline.review_reasons(spec)
+        self.assertEqual([r["code"] for r in reasons], ["possible_hidden_bars"] * 2)
+        self.assertIn("no bars are visible for B", reasons[0]["detail"])
+        self.assertIn("1 bar(s)", reasons[1]["detail"])
+        self.assertEqual(pipeline.review_reasons(make_spec()), [])
+
+    def test_flagged_chart_still_builds_and_writes_a_sidecar(self):
+        spec = make_spec(series=[SeriesSpec("A", "#112233", [10.0, 20.0, 30.0]),
+                                 SeriesSpec("B", "#445566", [None] * 3, no_visible_bars=True)])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "out.svg"
+            args = pipeline.parse_args(["--image", "a.png", "--output", str(path), "--yes"])
+            out = io.StringIO()
+            code = pipeline.run(args, analyse_fn=lambda *_, **__: (spec, None, None), stdin_is_tty=False,
+                                out=out, err=io.StringIO())
+            self.assertEqual(code, 0)
+            self.assertIn("NEEDS REVIEW: possible_hidden_bars", out.getvalue())
+            data = json.loads((Path(tmp) / "out.review.json").read_text())
+            self.assertEqual(data["review"][0]["code"], "possible_hidden_bars")
+
+    def test_unflagged_chart_writes_no_sidecar(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "out.svg"
+            args = pipeline.parse_args(["--image", "a.png", "--output", str(path), "--yes"])
+            pipeline.run(args, analyse_fn=lambda *_, **__: (make_spec(), None, None), stdin_is_tty=False,
+                         out=io.StringIO(), err=io.StringIO())
+            self.assertFalse((Path(tmp) / "out.review.json").exists())
 
 
 if __name__ == "__main__":

@@ -36,6 +36,7 @@ DUPLICATE_IOU = 0.5
 COLOR_DISTANCE = 40.0
 UNREADABLE_CATEGORY_CONFIDENCE = 0.1
 MIN_DETECTED_BAR_FRACTION = 0.6  # below this share of detected slots, most values are guesses
+PROBE_FOUND_BARS_FRACTION = 0.4  # ... unless the pixel probe found a bar in at least this share of slots
 BAR_EDGE_TOLERANCE_PX = 5     # a pixel-measured top edge this far from the box edge wins
 SHORT_BAR_MIN_PX = 6          # detected bars shorter than this are re-measured from pixels
 SHORT_BAR_PLOT_FRACTION = 0.03  # ... or shorter than this share of the plot height
@@ -810,6 +811,15 @@ def reconstruct_vbar(frame: DetectionFrame, ocr_texts, image: np.ndarray,
     short = {k for k, bar in enumerate(bars) if bar.box.y2 - bar.box.y1 < short_limit}
     if not (rescue_bars and baseline_inside) or len(short) == len(bars):
         short = set()
+    # The rescue measures a slot from the offset of the series' own kept bars. A legend-matched series
+    # made only of short bars has none, so it keeps its bars. An unmatched group made only of short
+    # bars is the outline-colour series that leaving them out is meant to remove. A colour-mismatched
+    # bar stays out either way: it needs the unaccounted-bar check.
+    if short:
+        for members, _, identity in group_bars(set())[3]:
+            if (identity is not None and all(k in short for k in members)
+                    and not any(bars[k].id in mismatched for k in members)):
+                short -= set(members)
     matched_groups, unresolved, conflicting_swatches, grouped = group_bars(short)
     # Rescue is safe when group membership is settled. With a mixture of
     # semantic and fallback groups (or conflicting semantic identities), the
@@ -859,21 +869,27 @@ def reconstruct_vbar(frame: DetectionFrame, ocr_texts, image: np.ndarray,
     bar_width = statistics.median(d.box.x2 - d.box.x1 for d in bars)
     # The detector sometimes puts a bar's top edge several pixels off while the
     # box still overlaps the bar well. Check positive bars against the pixels.
+    # Positive values grow up the image for a vertical chart (a < 0) and down
+    # it for a transposed horizontal chart (a > 0), so measure that way.
     edges_corrected = 0
     if can_rescue:
+        step = -1 if a < 0 else 1
+        zero = int(round(baseline))
         for c, members in enumerate(clusters):
             if cluster_centre[c] is None:
                 continue
             for k in members:
                 box = bars[k].box
-                if abs(box.y2 - baseline) > abs(box.y1 - baseline):
-                    continue
+                free, anchor = (box.y1, box.y2) if step < 0 else (box.y2, box.y1)
+                if abs(anchor - baseline) > abs(free - baseline):
+                    continue   # a negative bar
                 half = RESCUE_STRIP_FRACTION * (box.x2 - box.x1) / 2
                 left = max(0, int(round(_centre(bars[k])[0] - half)))
                 right = min(rgb.shape[1], max(left + 1, int(round(_centre(bars[k])[0] + half))))
-                up = _run_length(rgb, left, right, int(round(baseline)) - 1, -1, cluster_centre[c])
-                if up >= 1 and abs(box.y1 - (round(baseline) - up)) >= BAR_EDGE_TOLERANCE_PX:
-                    values[k] = -a * up
+                run = _run_length(rgb, left, right, zero - 1 if step < 0 else zero, step,
+                                  cluster_centre[c])
+                if run >= 1 and abs(free - (zero + step * run)) >= BAR_EDGE_TOLERANCE_PX:
+                    values[k] = a * step * run
                     edges_corrected += 1
     trace("series_ambiguous" if ambiguous_series else "series_grouping",
           unresolved_bar_ids=[bars[k].id for k in unresolved],
@@ -999,8 +1015,13 @@ def reconstruct_vbar(frame: DetectionFrame, ocr_texts, image: np.ndarray,
               value=measured, inferred_zero=measured == 0.0, bar_id=bar_id)
     # Share of category x series slots (for series with at least one detected
     # bar) that had a detected bar; very short bars were detected, just re-measured.
+    # The block exists because bars below an axis that starts at zero are invisible to the
+    # pixel probe and read as 0. When the probe did find a bar in a good share of the slots,
+    # the undetected bars were visible slivers it measured, not hidden ones.
     slots = len(categories) * len(clusters)
-    if slots and (detected_slots + short_bars) / slots < MIN_DETECTED_BAR_FRACTION:
+    probe_found = sum(1 for *_, measured in rescue_measurements if measured != 0.0)
+    if (slots and (detected_slots + short_bars) / slots < MIN_DETECTED_BAR_FRACTION
+            and probe_found / slots < PROBE_FOUND_BARS_FRACTION):
         flags.append(f"bars_mostly_missed:{round(100 * (1 - (detected_slots + short_bars) / slots))}")
     if edges_corrected:
         flags.append(f"bar_edge_corrected:{edges_corrected}")

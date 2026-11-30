@@ -27,6 +27,15 @@ around elements that break a rule (hover a box for the rule). `--strict`
 exits with status 1 when any rule fails. The three demo charts in
 `tests/fixtures/tactile/` are made-up example data, not PlotQA charts.
 
+## Review flag for hidden bars
+
+A bar that is not drawn may be zero, tiny, or outside the axis range (PlotQA draws no negative bar when
+the y-axis starts at 0), and the picture cannot tell these apart. When a legend entry has no visible bars
+or a bar was read as zero because none was found, the pipeline prints `NEEDS REVIEW: possible_hidden_bars:
+...` and writes `<output>.review.json` (`{"image": ..., "review": [{"code": ..., "detail": ...}]}`) next to
+the SVG so a downstream step can route the chart to a person. It never blocks a chart or changes an exit
+code, the SVG or the printed summary.
+
 ## What the layout does
 
 Page and braille sizes:
@@ -131,8 +140,8 @@ bars run left to right.
 ```bash
 python -m src.tactile --chart tests/fixtures/tactile/rainfall_hbar.json \
   --output output/tactile/rainfall_hbar.svg --show-print
-python -m src.tactile.pipeline --image chart.png --output out.svg --ocr rapidocr
-python -m src.gradio_app --ocr rapidocr
+python -m src.tactile.pipeline --image chart.png --output out.svg
+python -m src.gradio_app
 ```
 
 Not done for horizontal bars yet: staggering values onto extra lines with lead
@@ -150,7 +159,7 @@ also works on layouts built another way.
 | `bar_width` | Bars 3/8 to 1 inch wide (thick, for horizontal bars) | §6.6.6.7 |
 | `bar_spacing` | Bars in a set do not overlap; at least 1/8 inch between sets | §6.6.6.7, §3.4.3.12 |
 | `label_clearance` | Labels at least 1/8 inch (3 mm) from every other component | §3.4.3.12, §6.6.6.6 |
-| `label_owner_distance` | A label at most 1/4 inch (6 mm) from its component | §3.4.3.12, §5.10.5 |
+| `label_owner_distance` | A label at most 1/4 inch (6 mm) from its component; a series key entry is measured by its first line, since its runovers sit in cell 8 (§5.8.4.3) | §3.4.3.12, §5.10.5 |
 | `fits_page` | Everything inside 40 cells x 25 lines | §3.4.2 |
 | `grid_spacing` | Grid lines at least 3/8 inch apart | §3.4.3.9, §6.6.1.1 |
 | `line_hierarchy` | Grid and lead lines weaker than axis lines | §6.6.6.5, §3.4.3.8 |
@@ -183,12 +192,29 @@ capitals (single and word), digits with the numeric indicator, decimal point
 and numeric comma, the grade 1 indicator after a digit, minus sign and common
 punctuation. Anything else raises `ValueError` rather than guessing.
 
+### Braille translation validation
+
 Two liblouis checks in `tests/test_tactile.py` use the UEB grade 1 table
 (`en-ueb-g1.ctb`): a forward check that liblouis produces the same braille
 for the demo labels, and a round-trip check that back-translating the braille
-of every label (demos plus abbreviation- and number-keyed layouts, about 70
-labels) gives the original text. Both skip when the `louis` Python bindings
-are not installed. Both passed with liblouis 3.36 (WSL Ubuntu, November 2026).
+of every label (demos plus abbreviation- and number-keyed layouts) gives the
+original text, with whitespace normalized. Both skip when the
+`louis` Python bindings are not installed.
+
+In November 2026, both checks passed on commit
+`f996418b972fea350fef71f51a6ab62099ca3dfb` with Liblouis 3.39.0 and
+Python 3.12 on macOS. The forward check matched 63 of 63 unique labels; the
+round-trip check matched 83 of 83 unique labels. The checks count their inputs
+separately.
+
+An earlier documented run passed both checks with Liblouis 3.36 on WSL Ubuntu
+in November 2026; it covered approximately 70 unique round-trip labels. Its
+exact counts and commit were not recorded. Both checks use `unicode.dis` with
+`en-ueb-g1.ctb`.
+
+These checks measure translation agreement on the tested labels. They do not
+measure OCR accuracy, chart reconstruction accuracy, or the physical readability
+of tactile output.
 
 ## Not done yet
 

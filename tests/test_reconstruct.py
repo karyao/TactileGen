@@ -678,6 +678,39 @@ def test_short_bar_colour_does_not_create_an_extra_series():
     assert "short_bars_remeasured:1" in spec.flags
 
 
+def test_series_made_only_of_short_bars_is_not_emitted_without_values():
+    # Every bar of series 1 is 3-4 px tall. With nothing else in the series to measure the group
+    # offset from, remeasuring them used to leave the series with all-None values.
+    chart = grouped_chart((RED, GREEN), [(100, 2), (150, 2), (40, 2)])
+    spec = chart.run()
+    assert len(spec.series) == 2
+    assert_values(spec, [100, 150, 40], series=0)
+    assert all(v is not None for v in spec.series[1].values)
+    assert_values(spec, [2, 2, 2], series=1)
+    assert not any(f.startswith("short_bars_remeasured") for f in spec.flags)
+
+
+def test_short_bars_are_still_remeasured_when_the_series_has_a_normal_bar():
+    chart = grouped_chart((RED, GREEN), [(100, 2), (150, 60), (40, 2)])
+    spec = chart.run()
+    assert_values(spec, [100, 150, 40], series=0)
+    assert_values(spec, [2, 60, 2], series=1)
+    assert spec.series[1].value_rescued == [True, False, True]
+    assert "short_bars_remeasured:2" in spec.flags
+
+
+def test_unmatched_group_of_short_bars_is_still_removed():
+    # The outline colour of short boxes forms a "series" with no legend entry; leaving the boxes out of
+    # grouping is what removes it (charts 22448, 24105, 29012, 30059, 30724 depend on this).
+    chart = grouped_chart((RED, GREEN), [(100, 2), (150, 2), (40, 2)])
+    chart.detections[:] = [d for d in chart.detections
+                           if d.role not in ("legend_swatch", "legend_label") or d.box.y1 < 370]
+    spec = chart.run()
+    assert len(spec.series) == 1 and spec.series[0].name == "S0"
+    assert_values(spec, [100, 150, 40])
+    assert "short_bars_remeasured:3" in spec.flags
+
+
 def _shift_top(chart, index, dy):
     """Move the detector's top edge of one bar down by ``dy`` px; the painted bar stays put."""
     bars = [d for d in chart.detections if d.role == "vertical_bar"]
@@ -733,26 +766,58 @@ def _missed(spec):
     return [f for f in spec.flags if f.startswith("bars_mostly_missed")]
 
 
-def test_chart_with_most_bars_undetected_is_flagged():
+def _hide_bar(chart, index):
+    """Remove the index-th detection and paint its bar out: nothing is left for the pixel probe to find,
+    as for a bar that is not drawn (a negative value on an axis that starts at zero)."""
+    bar = [d for d in chart.detections if d.role == "vertical_bar"][index]
+    chart.detections.remove(bar)
+    chart.paint((bar.box.x1, bar.box.y1, bar.box.x2, bar.box.y2), (255, 255, 255))
+
+
+def test_chart_with_most_bars_hidden_is_flagged():
     chart = base_chart(values=(120, 60, 180))
-    _drop_detection(chart, 2)
-    _drop_detection(chart, 1)
+    _hide_bar(chart, 2)
+    _hide_bar(chart, 1)
     spec = chart.run()
-    assert "bars_mostly_missed:67" in spec.flags  # 1 of 3 slots detected
+    assert "bars_mostly_missed:67" in spec.flags  # 1 of 3 slots detected, the probe finds nothing
 
 
 def test_bars_mostly_missed_needs_fewer_than_sixty_percent():
     two_of_three = base_chart(values=(120, 60, 180))
-    _drop_detection(two_of_three, 2)
+    _hide_bar(two_of_three, 2)
     assert not _missed(two_of_three.run())
     three_of_five = base_chart(values=(120, 60, 90, 70, 100))
-    _drop_detection(three_of_five, 4)
-    _drop_detection(three_of_five, 3)
+    _hide_bar(three_of_five, 4)
+    _hide_bar(three_of_five, 3)
     assert not _missed(three_of_five.run())  # exactly 0.6
     two_of_five = base_chart(values=(120, 60, 90, 70, 100))
     for index in (4, 3, 2):
-        _drop_detection(two_of_five, index)
+        _hide_bar(two_of_five, index)
     assert "bars_mostly_missed:60" in two_of_five.run().flags
+
+
+def test_undetected_bars_the_probe_measures_do_not_raise_bars_mostly_missed():
+    # 1 of 5 slots detected, the other four are drawn but undetected: the probe reads them from pixels.
+    chart = base_chart(values=(120, 60, 90, 70, 100))
+    for index in (4, 3, 2, 1):
+        _drop_detection(chart, index)
+    spec = chart.run()
+    assert not _missed(spec)
+    assert_values(spec, [120, 60, 90, 70, 100])
+    assert "bars_rescued:4" in spec.flags
+
+
+def test_bars_mostly_missed_threshold_is_forty_percent_of_slots_measured_nonzero():
+    def chart_with_visible(n_visible):
+        chart = base_chart(values=(120, 60, 90, 70, 100))
+        for index in (4, 3, 2, 1):                      # only the first bar stays detected
+            _drop_detection(chart, index)
+        for index in range(1, 5 - n_visible):           # the others the probe cannot find
+            bar = [d for d in base_chart(values=(120, 60, 90, 70, 100)).detections if d.role == "vertical_bar"][index]
+            chart.paint((bar.box.x1, bar.box.y1, bar.box.x2, bar.box.y2), (255, 255, 255))
+        return chart
+    assert not _missed(chart_with_visible(2).run())     # 2 of 5 = 0.4 measured nonzero: released
+    assert "bars_mostly_missed:80" in chart_with_visible(1).run().flags   # 1 of 5 = 0.2: still blocked
 
 
 def test_short_detected_bars_count_as_detected():
@@ -1015,6 +1080,31 @@ def test_low_confidence_bars_do_not_decide_the_orientation():
     for k in range(3):
         chart.add("horizontal_bar", (100, 50 + 30 * k, 200, 70 + 30 * k), conf=0.1)
     assert bar_orientation(chart.frame()) == "vertical"
+
+
+def _shorten_hbar(chart, index, dx):
+    """Move the detector's right edge of one horizontal bar left by ``dx`` px."""
+    bars = [d for d in chart.detections if d.role == "horizontal_bar"]
+    old = bars[index]
+    chart.detections[chart.detections.index(old)] = Detection(
+        old.id, old.role, Box(old.box.x1, old.box.y1, old.box.x2 - dx, old.box.y2), old.confidence)
+
+
+def test_horizontal_bar_end_far_from_the_pixels_is_corrected():
+    chart = hbar_chart(values=(120, 60, 180))
+    _shorten_hbar(chart, 2, 40)  # 40 px = 20 units short
+    spec = chart.run()
+    assert spec.series[0].values == pytest.approx([120, 60, 180], rel=0.01)
+    assert "bar_edge_corrected:1" in spec.flags
+    assert spec.series[0].value_rescued == [False, False, False]
+
+
+def test_small_horizontal_edge_differences_keep_the_detector_value():
+    chart = hbar_chart(values=(120, 60, 180))
+    _shorten_hbar(chart, 2, 4)  # under BAR_EDGE_TOLERANCE_PX
+    spec = chart.run()
+    assert not any(f.startswith("bar_edge_corrected") for f in spec.flags)
+    assert spec.series[0].values[2] == pytest.approx(180 - 4 / HBAR_PX_PER_UNIT, rel=0.01)
 
 
 def test_transpose_swaps_boxes_roles_and_size():

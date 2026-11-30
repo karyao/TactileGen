@@ -23,16 +23,21 @@ from functools import partial
 from pathlib import Path
 
 from src.bar_orientation import BarOrientationResult, resolve_bar_orientation
+from src.ocr.config import CHART_OCR_ENGINES, DEFAULT_OCR_ENGINE
+from src.contract_io import write_detection_frame
 from src.contracts import (
     ChartInterpretationError,
     VerticalBarSpec,
+)
+from src.detection import (
+    DEFAULT_CONFIDENCE, DEFAULT_IMGSZ, DEFAULT_NMS_IOU, _validate_threshold, validate_imgsz,
 )
 from src.tactile.completeness import (
     CANNOT_BUILD, FORCEABLE_FLAGS, NEEDS_INPUT, READY, Completeness, Overrides,
     apply_overrides, check_completeness, completeness_from_error, cut_off_flags,
     spec_to_chart_with_notes,
 )
-from src.tactile.category_reread import reread_categories
+from src.tactile.category_reread import reread_categories, should_reread_categories
 from src.tactile.layout import X_LABEL_MODES, layout_vertical_bar_chart_pages
 from src.tactile.layout_hbar import layout_horizontal_bar_chart_pages
 from src.tactile.rules import check_layout, format_report
@@ -44,11 +49,14 @@ OVERVIEW_RULE = "overview_first"
 EXIT_OK, EXIT_ERROR, EXIT_NEEDS_INPUT, EXIT_CANNOT_BUILD, EXIT_UNCONFIRMED = 0, 1, 2, 3, 4
 
 
-OCR_ENGINES = ("tesseract", "rapidocr")
+OCR_ENGINES = CHART_OCR_ENGINES
 
 
 def _ocr_backend(name: str):
     """The OCR backend and its language code."""
+    if name == "hybrid":
+        from src.ocr.hybrid import HybridBackend
+        return HybridBackend(), "eng"
     if name == "rapidocr":
         from src.ocr.rapidocr import RapidOCRBackend
         return RapidOCRBackend(), "en"
@@ -73,18 +81,22 @@ def _orientation_error(result: BarOrientationResult) -> ChartInterpretationError
     )
 
 
-def analyse(image_path: Path, weights: Path, ocr_engine: str = "tesseract",
-            *, bar_orientation: str = "auto"):
+def analyse(image_path: Path, weights: Path, ocr_engine: str = DEFAULT_OCR_ENGINE,
+            *, bar_orientation: str = "auto", confidence: float = DEFAULT_CONFIDENCE,
+            nms_iou: float = DEFAULT_NMS_IOU, imgsz: int = DEFAULT_IMGSZ,
+            detection_json: Path | None = None):
     """Run YOLO, resolve bar orientation, then OCR and reconstruction.
 
     Returns ``(spec, None, frame)`` or ``(None, error, frame)``. On success the
     frame is the resolver's effective frame with opposite-orientation bars
-    removed. On uncertainty it is the raw detection frame.
+    removed. On uncertainty it is the detector's frame before orientation selection.
+    If requested, write that frame before OCR or reconstruction begins.
     """
     import cv2
 
     from src.detection import load_model, run_detection
-    from src.reconstruction.legend_matcher import filter_bars_by_legend
+    from src.bar_filter import drop_unmatched_bars
+    from src.reconstruction.legend_matcher import filter_bars_by_legend, match_legend_to_bars
     from src.ocr import run_ocr
     from src.reconstruction.vertical import reconstruct_vbar
     from src.reconstruction.horizontal import reconstruct_hbar
@@ -92,7 +104,11 @@ def analyse(image_path: Path, weights: Path, ocr_engine: str = "tesseract",
     image = cv2.imread(str(image_path))
     if image is None:
         raise FileNotFoundError(f"Could not read image: {image_path}")
-    raw_frame = run_detection(load_model(weights), image_path)
+    raw_frame = run_detection(load_model(weights), image_path, confidence=confidence,
+                              nms_iou=nms_iou, imgsz=imgsz)
+    if detection_json is not None:
+        detection_json.parent.mkdir(parents=True, exist_ok=True)
+        write_detection_frame(detection_json, raw_frame)
     resolution = resolve_bar_orientation(raw_frame, bar_orientation)
     if resolution.status != "resolved":
         return None, _orientation_error(resolution), raw_frame
@@ -101,8 +117,14 @@ def analyse(image_path: Path, weights: Path, ocr_engine: str = "tesseract",
     backend, language = _ocr_backend(ocr_engine)
     ocr = run_ocr(image, frame, backend, language)
     try:
+        reduced = frame
+        if resolution.orientation != "horizontal":
+            # Which bars to drop is decided from the template match alone; the colour resolution
+            # that names the series would otherwise keep low-confidence bars this rule removes.
+            reduced = drop_unmatched_bars(
+                frame, match_legend_to_bars(image, frame, ocr, resolve_by_colour=False)) or frame
         colour_filter = filter_bars_by_legend(
-            image, frame, ocr,
+            image, reduced, ocr,
             bar_role="horizontal_bar" if resolution.orientation == "horizontal" else "vertical_bar")
         legend_mapping = colour_filter.mapping
         mismatched_bar_ids = colour_filter.mismatched_bar_ids
@@ -110,10 +132,13 @@ def analyse(image_path: Path, weights: Path, ocr_engine: str = "tesseract",
             spec = reconstruct_hbar(frame, ocr, image, legend_mapping=legend_mapping,
                                     mismatched_bar_ids=mismatched_bar_ids)
         else:
-            spec = reread_categories(
-                reconstruct_vbar(frame, ocr, image, legend_mapping=legend_mapping,
-                                 mismatched_bar_ids=mismatched_bar_ids),
-                frame, image)
+            spec = reconstruct_vbar(reduced, ocr, image, legend_mapping=legend_mapping,
+                                    mismatched_bar_ids=mismatched_bar_ids)
+            if should_reread_categories(ocr_engine, resolution.orientation, spec):
+                try:
+                    spec = reread_categories(spec, frame, image)
+                except Exception as exc:
+                    print(f"Category label retry was unavailable: {exc}", file=sys.stderr)
         return replace(spec, flags=[*spec.flags, *cut_off_flags(frame, image)]), None, frame
     except ChartInterpretationError as error:
         return None, error, frame
@@ -211,6 +236,28 @@ def _print_summary(spec: VerticalBarSpec, out) -> None:
         print(f"  {i}: {shown}" + (" (no visible bars)" if series.no_visible_bars else ""), file=out)
 
 
+REVIEW_CODE = "possible_hidden_bars"
+
+
+def review_reasons(spec) -> list[dict[str, str]]:
+    """Reasons a person should check the output against the original; never blocks a chart.
+
+    A bar that is not drawn may be zero, tiny, or outside the axis range (PlotQA does not draw a
+    negative bar when the y-axis starts at 0), and the picture cannot tell these apart.
+    """
+    reasons = []
+    hidden = [series.name or "(unnamed)" for series in spec.series if series.no_visible_bars]
+    if hidden:
+        reasons.append({"code": REVIEW_CODE, "detail": "no bars are visible for "
+                        + ", ".join(hidden) + "; their values may be zero, tiny or outside the axis range"})
+    inferred = sum(1 for series in spec.series for value, rescued
+                   in zip(series.values, series.value_rescued) if rescued and value == 0.0)
+    if inferred:
+        reasons.append({"code": REVIEW_CODE, "detail": f"{inferred} bar(s) could not be seen and were "
+                        "read as zero; they may be tiny or outside the axis range"})
+    return reasons
+
+
 def run(args, *, analyse_fn=analyse, input_fn=input, stdin_is_tty=None,
         out=None, err=None) -> int:
     out, err = out or sys.stdout, err or sys.stderr
@@ -303,6 +350,14 @@ def run(args, *, analyse_fn=analyse, input_fn=input, stdin_is_tty=None,
             print(f"NEEDS REVIEW: {reason}", file=out)
         print(format_report(violations), file=out)
 
+    review = review_reasons(spec)
+    for reason in review:
+        print(f"NEEDS REVIEW: {reason['code']}: {reason['detail']}", file=out)
+    if review:
+        sidecar = args.output.with_name(args.output.stem + ".review.json")
+        sidecar.write_text(json.dumps({"image": str(args.image), "review": review}, indent=2) + "\n",
+                           encoding="utf-8")
+        print(f"Review notes written to {sidecar}", file=out)
     if needs_transcriber:
         print("\nNeeds a transcriber: overview page (BANA 3.9.1) not generated", file=out)
     for note in (*result.notes, *adapter_notes):
@@ -325,6 +380,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--output", type=Path, required=True, help="SVG file to write")
     parser.add_argument("--weights", type=Path, default=DEFAULT_WEIGHTS,
                         help=f"YOLO checkpoint (default {DEFAULT_WEIGHTS})")
+    parser.add_argument("--confidence", type=float, default=DEFAULT_CONFIDENCE,
+                        help=f"YOLO confidence threshold (default {DEFAULT_CONFIDENCE})")
+    parser.add_argument("--nms-iou", type=float, default=DEFAULT_NMS_IOU,
+                        help=f"YOLO NMS IoU threshold (default {DEFAULT_NMS_IOU:g})")
+    parser.add_argument("--imgsz", type=int, default=DEFAULT_IMGSZ,
+                        help=f"YOLO inference size in pixels (default {DEFAULT_IMGSZ})")
+    parser.add_argument("--detection-json", type=Path,
+                        help="write YOLO results after confidence filtering and NMS, "
+                             "before orientation selection and reconstruction")
     parser.add_argument("--title", help="chart title, when it could not be read")
     parser.add_argument("--x-title", help="x-axis title")
     parser.add_argument("--y-title", help="y-axis title")
@@ -345,19 +409,34 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="add small print text under each braille label")
     parser.add_argument("--x-labels", choices=("auto", *X_LABEL_MODES), default="auto",
                         help="category labels (beside the bars for horizontal charts)")
-    parser.add_argument("--ocr", choices=OCR_ENGINES, default="tesseract",
-                        help="OCR engine (default tesseract)")
+    parser.add_argument("--ocr", choices=OCR_ENGINES, default=DEFAULT_OCR_ENGINE,
+                        help="OCR engine (default rapidocr)")
     parser.add_argument("--bar-orientation", choices=("auto", "vertical", "horizontal"),
                         default="auto",
                         help="bar direction: auto picks it from the detections when "
                              "the evidence is clear; vertical or horizontal forces "
                              "that direction (default auto)")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    try:
+        _validate_threshold(args.confidence, "--confidence")
+        _validate_threshold(args.nms_iou, "--nms-iou")
+        validate_imgsz(args.imgsz)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if args.detection_json is not None:
+        other_paths = (args.image, args.weights, args.output, args.overrides)
+        if args.detection_json.resolve() in {path.resolve() for path in other_paths
+                                             if path is not None}:
+            parser.error("--detection-json must use a separate path from the inputs and SVG output")
+    return args
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    return run(args, analyse_fn=partial(analyse, ocr_engine=args.ocr))
+    return run(args, analyse_fn=partial(
+        analyse, ocr_engine=args.ocr, confidence=args.confidence, nms_iou=args.nms_iou,
+        imgsz=args.imgsz, detection_json=args.detection_json,
+    ))
 
 
 if __name__ == "__main__":

@@ -9,6 +9,39 @@ pass these objects in memory. `src/contract_io.py` reads and writes JSON for
 small fixtures or optional inspection; the pipeline does not need a JSON file
 between every stage.
 
+Use `parse_bar_chart(data)` from `src.contract_io` to validate an already-decoded
+schema-version-1 JSON object in memory. It returns `VerticalBarChart` for
+`vbar_categorical` or `HorizontalBarChart` for `hbar_categorical`, preserving
+category order and printed axis titles. It raises `ValueError` for invalid
+contracts, including unknown fields, without modifying the input. The file
+loader `load_bar_chart(path)` delegates to the same parser.
+
+For VLM response text, use the dependency-free adapter:
+
+```python
+from src.baseline.vlm_response import parse_chart_response
+
+result = parse_chart_response(raw_response, image="charts/sales.png")
+chart = result.chart  # source_key is "vlm/sales.png"
+placeholder_fields = result.placeholder_fields
+```
+
+The adapter accepts one complete JSON object, optionally enclosed in a single
+`json` code fence. It rejects prose, multiple objects, duplicate keys, malformed
+or truncated JSON, nonstandard numeric constants, and model error responses;
+it does not repair output. An explicit `source_key=` overrides the filename
+default. Either caller-derived key replaces any identity returned by the model.
+The image path supplies filename context only; the adapter does not read it.
+Gemma returns chart content without `schema_version` or `source_key`. The adapter
+supplies the internal schema version, replacing any model-supplied version, so
+existing JSON serialization and tactile rendering keep using version 1.
+
+Only this adapter substitutes missing, null, or blank titles with `Untitled chart`,
+`X axis`, and `Y axis`. `placeholder_fields` records substituted field names in
+title/x-axis/y-axis order, separately from chart JSON. Nonblank titles, categories,
+values, ordering, and supported optional fields pass through to contract validation.
+The Stage 2 model prompt should request `null` for absent titles.
+
 ## Handoffs
 
 | Result | Producer | Consumer | Contents |
@@ -96,7 +129,7 @@ Flags (each is "could not resolve this", not "wrong"):
 | `title_missing`, `x_axis_title_missing`, `y_axis_title_missing` | No title box detected, or its text was empty. The field is `None`. |
 | `title_touches_right_edge` | The title box reaches the right image edge; the text may be clipped. |
 | `y_ticks_dropped:N` | N y tick labels were unreadable or inconsistent with the fitted line. |
-| `category_reread:N` | N category labels that Tesseract read as a lone symbol, nothing, or a single character were re-read from the same crop turned 90 and 270 degrees (psm 7) and the result passed the same rule. One `category_reread_index:J` flag per label; the pipeline's confirm step prints them as "re-read by fallback". Note, not a blocker. |
+| `category_reread:N` | With Tesseract or Hybrid selected, N unreadable or single-character category labels were re-read by Tesseract from rotated crops (psm 7) and passed the same rule. RapidOCR runs skip this reread. One `category_reread_index:J` flag per label; the pipeline's confirm step prints them as "re-read by fallback". Note, not a blocker. |
 | `y_tick_negative_read` | Some y tick label was read with a minus sign, even if the fit dropped it. Marker only: OCR loses minus signs, so the tactile adapter treats the axis as starting at zero (negative-value clamp, `value_clipped_at_axis` as a note) only when the lowest surviving tick is >= 0 and this flag is absent. |
 | `y_tick_decimal_repaired:N` | N surviving y tick labels were a zero followed by digits (e.g. `04`) and were read as `0.4`, because OCR had dropped the decimal point. On the full test split this repaired 27 of 28 charts that previously read 10 times too large, with no change to any chart that was already correct. Note, not a blocker. |
 | `y_tick_leading_zero` | A repaired tick label sits on an axis where two scales fit equally well (`y_calibration_ambiguous`), so the repair cannot be trusted. A blocker that `--force` cannot skip. |
@@ -105,7 +138,7 @@ Flags (each is "could not resolve this", not "wrong"):
 | `value_clipped_at_axis` | A bar reaches or passes the plot edge beyond the last tick, so its value is a lower bound. For tactile output it is a note when the axis starts at zero (lowest surviving tick >= 0 and no `y_tick_negative_read`), and a blocker (not forceable) otherwise, because the layout cannot draw negative bars. |
 | `category_count_mismatch`, `category_ambiguous` | Bars and x labels disagree in number, or two bars of a series map to one label. |
 | `category_unreadable` | An x label is empty or has no letter or digit (e.g. a lone `|`); OCR confidence is not used. That category's confidence is set to 0.1 (`confidence["category[j]"]`). |
-| `bars_mostly_missed:P` | Fewer than 60% of the category x series slots (counting only series with at least one detected bar; very short bars count as detected) had a detected bar, so most values were measured from pixels. P is the percentage of slots missed. A blocker for tactile output that `--force` may skip: bars drawn below an axis that starts at zero are invisible to the probe and read as 0, so those values are wrong. |
+| `bars_mostly_missed:P` | Fewer than 60% of the category x series slots (counting only series with at least one detected bar; very short bars count as detected) had a detected bar, so most values were measured from pixels. P is the percentage of slots missed. Not raised when the pixel probe measured a nonzero bar in at least 40% of the slots (the undetected bars were visible slivers, not hidden ones). A blocker for tactile output that `--force` may skip: bars drawn below an axis that starts at zero are invisible to the probe and read as 0, so those values are wrong. |
 | `short_bars_remeasured:N` | N detected bars shorter than max(6 px, 3% of the plot height) were left out of colour clustering and re-measured from pixels (`value_rescued` true), because their box is mostly outline and antialiasing. Only when the zero line is inside the plot and rescue is on. Note, not a blocker. |
 | `bar_edge_corrected:N` | N positive bars' top edge, measured from pixels with the rescue's run-length probe, differed from the detector box edge by 5 px or more; the pixel value was used. Only when the zero line is inside the plot and rescue is on. Note, not a blocker. |
 | `series_ambiguous` | Colour groups and legend entries could not be paired one-to-one. |

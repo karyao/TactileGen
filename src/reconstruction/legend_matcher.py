@@ -482,6 +482,124 @@ def _classify_legend_scores(
     )
 
 
+# PlotQA draws every series in one flat colour, so a bar's colour equals its swatch's. The template
+# error above works on squared normalised pixels, which reads two similar hues (orange / orange-brown)
+# as ambiguous and a bar with an outline as a weak match. Bars left unresolved there are resolved by
+# comparing median colours instead (3,455 such bars in 679 PlotQA charts all mapped correctly).
+COLOUR_MAX_DISTANCE = 10.0   # RGB distance from the bar to its swatch
+COLOUR_MIN_MARGIN = 26.0     # extra distance to the next-nearest swatch (colours ~25 apart stay unnamed)
+
+
+def _median_colour(image, detection: Detection, fraction: float = 0.25):
+    import numpy as np
+
+    height, width = image.shape[:2]
+    box = detection.box
+    left, right = max(0, math.floor(box.x1)), min(width, math.ceil(box.x2))
+    top, bottom = max(0, math.floor(box.y1)), min(height, math.ceil(box.y2))
+    inset_x = max(1, int((right - left) * fraction))
+    inset_y = max(1, int((bottom - top) * fraction))
+    crop = image[top + inset_y:bottom - inset_y, left + inset_x:right - inset_x]
+    if crop.size == 0:
+        crop = image[top:bottom, left:right]
+    if crop.size == 0:
+        return None
+    return np.median(crop.reshape(-1, 3), axis=0)
+
+
+def _resolve_by_colour(image, detections: DetectionFrame, mapping: LegendMappingFrame):
+    import numpy as np
+
+    unresolved = [a for a in mapping.assignments if a.status in ("weak_match", "ambiguous")]
+    entries = list(mapping.entries)
+    if not unresolved or not any(e.name for e in entries):
+        return mapping
+    by_id = {item.id: item for item in detections.detections}
+    swatches = [_median_colour(image, by_id[e.swatch_id]) for e in entries]
+    if any(colour is None for colour in swatches):
+        return mapping
+    resolved = {}
+    for assignment in unresolved:
+        bar = by_id.get(assignment.bar_id)
+        colour = None if bar is None else _median_colour(image, bar)
+        if colour is None:
+            return mapping
+        distances = [float(np.linalg.norm(colour - swatch)) for swatch in swatches]
+        order = sorted(range(len(distances)), key=distances.__getitem__)
+        best = order[0]
+        # All or nothing: a mix of named and unresolved bars makes reconstruct stop rescuing bars.
+        if distances[best] > COLOUR_MAX_DISTANCE or not entries[best].name:
+            return mapping
+        if len(order) > 1 and distances[order[1]] - distances[best] < COLOUR_MIN_MARGIN:
+            return mapping
+        entry = entries[best]
+        resolved[assignment.bar_id] = LegendBarAssignment(
+            assignment.bar_id, entry.swatch_id, entry.label_id, entry.name,
+            1.0 - distances[best] / 441.7, "matched")
+    return replace(mapping, assignments=tuple(
+        resolved.get(a.bar_id, a) for a in mapping.assignments))
+
+
+def _repair_collisions(image, detections: DetectionFrame, mapping: LegendMappingFrame, bar_role: str):
+    """Reassign the bars by median colour when two bars of one series share a category slot.
+
+    Two bars of the same series cannot sit in one slot, so such a mapping is wrong somewhere: the
+    template match gave two similar series' bars to one legend entry (it calls both ``matched``, so
+    the colour resolution above never looks at them). Every bar is then assigned to its nearest
+    swatch, under the same distance and margin limits, and only if all of them resolve and no
+    collision remains; otherwise the mapping is returned unchanged.
+    """
+    import statistics
+
+    import numpy as np
+
+    entries = list(mapping.entries)
+    if len(entries) < 2 or not all(e.name for e in entries):
+        return mapping
+    by_id = {d.id: d for d in detections.detections}
+    vertical = bar_role == "vertical_bar"
+    along = (lambda d: (d.box.x1 + d.box.x2) / 2) if vertical else (lambda d: (d.box.y1 + d.box.y2) / 2)
+    width = (lambda d: d.box.x2 - d.box.x1) if vertical else (lambda d: d.box.y2 - d.box.y1)
+    bars = [a for a in mapping.assignments if a.bar_id in by_id]
+    matched = [a for a in bars if a.status == "matched"]
+    if len(matched) < 2:
+        return mapping
+    # bars of one series are a slot apart (at least one bar per series, so more than (n - 1) bar widths);
+    # bars closer than that are in the same slot
+    limit = (len(entries) - 0.5) * statistics.median(width(by_id[a.bar_id]) for a in matched) * 1.15
+
+    def collides(assignments):
+        groups = {}
+        for a in assignments:
+            groups.setdefault(a.series_name, []).append(along(by_id[a.bar_id]))
+        return any(later - earlier <= limit
+                   for positions in groups.values()
+                   for earlier, later in zip(sorted(positions), sorted(positions)[1:]))
+
+    if not collides(matched):
+        return mapping
+    swatches = [_median_colour(image, by_id[e.swatch_id]) for e in entries]
+    if any(colour is None for colour in swatches):
+        return mapping
+    resolved = {}
+    for assignment in bars:
+        colour = _median_colour(image, by_id[assignment.bar_id])
+        if colour is None:
+            return mapping
+        distances = [float(np.linalg.norm(colour - swatch)) for swatch in swatches]
+        order = sorted(range(len(distances)), key=distances.__getitem__)
+        if distances[order[0]] > COLOUR_MAX_DISTANCE or distances[order[1]] - distances[order[0]] < COLOUR_MIN_MARGIN:
+            return mapping
+        entry = entries[order[0]]
+        resolved[assignment.bar_id] = LegendBarAssignment(
+            assignment.bar_id, entry.swatch_id, entry.label_id, entry.name,
+            1.0 - distances[order[0]] / 441.7, "matched")
+    fixed = tuple(resolved.get(a.bar_id, a) for a in mapping.assignments)
+    if collides([a for a in fixed if a.status == "matched" and a.bar_id in by_id]):
+        return mapping
+    return replace(mapping, assignments=fixed)
+
+
 def match_legend_to_bars(
     image,
     detections: DetectionFrame,
@@ -491,10 +609,12 @@ def match_legend_to_bars(
     min_margin: float = 0.01,
     bar_role: Literal["vertical_bar", "horizontal_bar"] = "vertical_bar",
     diagnostics: AnalysisDiagnostics | None = None,
+    resolve_by_colour: bool = True,
 ) -> LegendMappingFrame:
     """Return one assignment per bar of ``bar_role``, in detection order.
 
     Vertical bars are selected by default; other roles are ignored.
+    ``resolve_by_colour=False`` returns the template-match result alone.
     """
     scores = _score_legend_to_bars(image, detections, ocr, bar_role=bar_role,
         **({"diagnostics": diagnostics} if diagnostics is not None else {}))
@@ -507,7 +627,7 @@ def match_legend_to_bars(
                 min_margin=min_margin, status=assignment.status,
                 swatch_id=scored.candidate.swatch.id if scored.candidate else None,
                 label_id=scored.candidate.label.id if scored.candidate else None)
-    return result
+    return _resolve_by_colour(image, detections, result) if resolve_by_colour else result
 
 
 def _colour_decisions(scores: _LegendScores, *, max_error: float) -> list[ColourDecision]:
@@ -576,6 +696,8 @@ def filter_bars_by_legend(
         item.id: item for item in detections.detections if item.role == bar_role
     }
     mapping = _classify_legend_scores(scores, max_error=max_error, min_margin=min_margin)
+    mapping = _resolve_by_colour(image, detections, mapping)
+    mapping = _repair_collisions(image, detections, mapping, bar_role)
 
     decisions: list[ColourDecision] = []
     for decision in _colour_decisions(scores, max_error=max_error):
