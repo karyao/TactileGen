@@ -12,7 +12,7 @@ Use a separate Python 3.12 environment from the repository root:
 ```bash
 python3.12 -m venv .venv-vlm
 source .venv-vlm/bin/activate
-python -m pip install -r requirements-vlm.txt
+python -m pip install -e '.[vlm]'
 ```
 
 This includes SentencePiece, required by the slow Gemma tokenizer selected by

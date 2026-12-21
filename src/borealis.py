@@ -51,7 +51,7 @@ def borealis_theme():
     except ImportError as exc:
         raise RuntimeError(
             "Install the application dependencies: "
-            "python -m pip install -r requirements-app.txt"
+            "python -m pip install -e '.[app]'"
         ) from exc
 
     primary = gr.themes.Color(*_SUN_RAMP, name="borealis_sun")

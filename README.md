@@ -16,7 +16,7 @@ Use Python 3.12 and run these commands from the repository root:
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements-app.txt
+python -m pip install -e '.[app]'
 python -m src.gradio_app
 ```
 
@@ -53,7 +53,7 @@ python3.12 -m pytest
 
 ## Command-line tools
 
-For CLI-only use, install `requirements-ocr.txt` and `requirements-model.txt`;
+For CLI-only use, run `python -m pip install -e '.[ocr,model]'`;
 Gradio is optional. Replace `chart.png` with your image, or use
 `tests/fixtures/contracts/val/example.png` to try the detector.
 

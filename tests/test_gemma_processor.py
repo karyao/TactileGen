@@ -45,7 +45,7 @@ def make_processor_fixture(directory):
     return checkpoint
 
 
-@unittest.skipIf(VLM_ABSENT, "Install requirements-vlm.txt to test real processor loading")
+@unittest.skipIf(VLM_ABSENT, "Install the vlm extra to test real processor loading")
 class GemmaProcessorTest(unittest.TestCase):
     def test_extractor_initializes_real_slow_processor(self):
         from src.baseline.gemma import _load_dependencies

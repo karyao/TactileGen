@@ -102,7 +102,7 @@ def load_model(weights: Path):
         from ultralytics import YOLO
     except ImportError as exc:
         raise RuntimeError(
-            "Install the model dependencies: python -m pip install -r requirements-model.txt"
+            "Install the model dependencies: python -m pip install -e '.[model]'"
         ) from exc
     if not weights.is_file():
         raise FileNotFoundError(f"Missing YOLO checkpoint: {weights}")

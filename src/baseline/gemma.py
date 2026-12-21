@@ -210,7 +210,7 @@ class GemmaChartExtractor:
             torch, Image, processor_class, model_class = _load_dependencies()
         except Exception:
             raise GemmaExtractionError(
-                "dependencies", "Install compatible VLM dependencies: python -m pip install -r requirements-vlm.txt",
+                "dependencies", "Install compatible VLM dependencies: python -m pip install -e '.[vlm]'",
                 metadata) from None
         try:
             with Image.open(path) as original:

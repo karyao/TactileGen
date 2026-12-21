@@ -11,7 +11,7 @@ def import_gradio():
     except ImportError as exc:
         raise RuntimeError(
             "Install the application dependencies: "
-            "python -m pip install -r requirements-app.txt"
+            "python -m pip install -e '.[app]'"
         ) from exc
     return gr
 

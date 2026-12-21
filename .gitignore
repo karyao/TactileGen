@@ -2,6 +2,8 @@ annotations.json
 png/
 png.tar.gz
 __pycache__/
+build/
+*.egg-info/
 dataset_yolo/
 dataset_yolo_vbars/
 dataset_yolo_vbars_clean/

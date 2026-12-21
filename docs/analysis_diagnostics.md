@@ -19,7 +19,7 @@ If the app is already running, continue to [Download and read diagnostics](#down
 
    ```sh
    python3.12 -m venv .venv
-   .venv/bin/python -m pip install -r requirements-app.txt
+   .venv/bin/python -m pip install -e '.[app]'
    ```
 
 2. RapidOCR is selected by default and loads its models on first use. To use
@@ -387,7 +387,7 @@ or existing output files are needed.
 
    ```sh
    python3.12 -m venv .venv
-   .venv/bin/python -m pip install -r requirements.txt Pillow pytest markdown-it-py
+   .venv/bin/python -m pip install -e . Pillow pytest markdown-it-py
    ```
 
 2. Generate both sets of examples:
@@ -419,7 +419,7 @@ specifications, completeness results, and expected reconstruction errors.
 
 1. Install the fixture and test dependencies from step 1 of
    [Generate local examples](#generate-local-examples). To include app integration
-   checks, also install `requirements-app.txt` in the same environment.
+   checks, also install the `app` extra in the same environment.
 2. Run the combined diagnostics checks:
 
    ```sh

@@ -1,0 +1,62 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tactilegen-research"
+version = "0.1.0"
+description = "Chart analysis and tactile graphics research tools"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.0,<3",
+    "opencv-python-headless>=4.10,<6",
+]
+
+[project.optional-dependencies]
+model = ["ultralytics>=8.4.190,<8.5"]
+ocr = [
+    "pytesseract>=0.3.13,<0.4",
+    "rapidocr>=3.10,<4",
+    "onnxruntime>=1.20,<2",
+]
+app = [
+    "ultralytics>=8.4.190,<8.5",
+    "pytesseract>=0.3.13,<0.4",
+    "rapidocr>=3.10,<4",
+    "onnxruntime>=1.20,<2",
+    "gradio>=6,<7",
+    "Pillow>=10,<13",
+]
+dataset = [
+    "gdown>=5.2,<6",
+    "huggingface-hub>=1.0,<2",
+]
+vlm = [
+    "torch>=2.6,<3",
+    "transformers>=4.57.1,<5",
+    "sentencepiece>=0.2.0,<0.3",
+    "accelerate>=1,<2",
+    "Pillow>=10.0.1,<13",
+]
+vlm-app = [
+    "ultralytics>=8.4.190,<8.5",
+    "pytesseract>=0.3.13,<0.4",
+    "rapidocr>=3.10,<4",
+    "onnxruntime>=1.20,<2",
+    # Transformers 4 and newer Gradio releases require incompatible Hub versions.
+    "gradio>=6.17.3,<6.18",
+    "torch>=2.6,<3",
+    "torchvision>=0.21,<1",
+    "transformers>=4.57.1,<5",
+    "sentencepiece>=0.2.0,<0.3",
+    "accelerate>=1,<2",
+    "Pillow>=10.0.1,<13",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*"]
+namespaces = true
+
+[tool.setuptools.package-data]
+"src.dataset" = ["sources.json"]

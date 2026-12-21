@@ -103,7 +103,7 @@ extractor across browser sessions. Missing VLM packages or model access are show
 in the tab; installing Gemma is optional for the detector workflow.
 
 ```bash
-python -m pip install -r requirements-vlm-app.txt
+python -m pip install -e '.[vlm-app]'
 python -m src.gradio_app --workflow gemma
 ```
 
