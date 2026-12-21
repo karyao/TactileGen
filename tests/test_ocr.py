@@ -855,7 +855,7 @@ class TesseractBackendTest(unittest.TestCase):
             return real_import(name, *args, **kwargs)
 
         with patch("builtins.__import__", side_effect=blocked_import):
-            with self.assertRaisesRegex(RuntimeError, "requirements-ocr.txt"):
+            with self.assertRaisesRegex(RuntimeError, "pip install -e"):
                 _load_pytesseract()
 
         missing = fake_pytesseract()
@@ -1213,7 +1213,7 @@ class RapidOCRBackendTest(unittest.TestCase):
             return real_import(name, *args, **kwargs)
 
         with patch("builtins.__import__", side_effect=blocked_import):
-            with self.assertRaisesRegex(RuntimeError, "requirements-ocr.txt"):
+            with self.assertRaisesRegex(RuntimeError, "pip install -e"):
                 _load_rapidocr()
 
 

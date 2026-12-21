@@ -41,7 +41,7 @@ not require the original training computer. Install its runtime in a Python
 environment (Python 3.12 is supported here):
 
 ```bash
-python3.12 -m pip install -r requirements-model.txt
+python3.12 -m pip install -e '.[model]'
 ```
 
 Smoke-test one image. The command writes a `DetectionFrame` JSON file and an
@@ -141,7 +141,7 @@ images. Increase `--workers` when the local Tesseract installation can support
 parallel subprocesses:
 
 ```bash
-python3.12 -m pip install -r requirements-model.txt -r requirements-ocr.txt
+python3.12 -m pip install -e '.[model,ocr]'
 python3.12 -m src.baseline.ocr evaluate \
   --annotations data/annotations_test.json \
   --data-root dataset_yolo_vbars_clean \
@@ -211,7 +211,7 @@ accuracy over 117,946 bars. These figures isolate color matching with
 authoritative boxes and text; they do not represent full YOLO/OCR performance.
 
 ```bash
-python3.12 -m pip install -r requirements-model.txt -r requirements-ocr.txt
+python3.12 -m pip install -e '.[model,ocr]'
 python3.12 -m src.baseline.ocr evaluate \
   --engine rapidocr \
   --annotations data/annotations_test.json \
@@ -264,7 +264,7 @@ also writes `chart_types_<split>.csv` for image-level chart-type ground truth.
 Install the baseline dependencies in a virtual environment:
 
 ```bash
-python3 -m pip install -r requirements.txt
+python3 -m pip install -e .
 ```
 
 The OpenCV predictor detects vertical bars from pixels only. For a single PNG:

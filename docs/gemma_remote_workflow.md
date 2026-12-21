@@ -31,7 +31,7 @@ Install the app and Gemma dependencies together so pip resolves compatible
 versions:
 
 ```bash
-python -m pip install -r requirements-vlm-app.txt
+python -m pip install -e '.[vlm-app]'
 ```
 
 For the default gated Gemma checkpoint, accept its
@@ -67,7 +67,7 @@ be used with the [command-line extraction workflow](gemma_baseline.md#command-li
 - **Connection refused:** Check the hostname and port and whether network or
   VPN access is required. `scp` uses `-P 24`; `ssh` uses `-p 24`.
 - **Missing app dependencies:** Activate the intended environment and install
-  `requirements-vlm-app.txt` as shown above, then restart the app.
+  the `vlm-app` extra as shown above, then restart the app.
 - **Out of GPU memory:** Float32 needs more memory than bfloat16. Stop other
   GPU workloads if appropriate, or use a machine with sufficient memory.
 - **Unsupported bfloat16:** This option requires native CUDA bfloat16 support;

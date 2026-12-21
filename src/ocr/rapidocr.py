@@ -27,7 +27,7 @@ def _load_rapidocr():
     except ImportError as exc:
         raise RuntimeError(
             "Install the RapidOCR dependencies: "
-            "python -m pip install -r requirements-ocr.txt"
+            "python -m pip install -e '.[ocr]'"
         ) from exc
     return rapidocr
 
@@ -114,7 +114,7 @@ class RapidOCRBackend:
         except ImportError as exc:
             raise RuntimeError(
                 "Install the RapidOCR dependencies: "
-                "python -m pip install -r requirements-ocr.txt"
+                "python -m pip install -e '.[ocr]'"
             ) from exc
 
     def recognize(

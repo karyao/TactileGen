@@ -29,7 +29,7 @@ def _load_pytesseract():
         import pytesseract
     except ImportError as exc:
         raise RuntimeError(
-            "Install the OCR dependencies: python -m pip install -r requirements-ocr.txt"
+            "Install the OCR dependencies: python -m pip install -e '.[ocr]'"
         ) from exc
     return pytesseract
 

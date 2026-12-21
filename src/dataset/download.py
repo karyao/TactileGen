@@ -3,7 +3,8 @@
     python -m src.dataset.download plotqa --splits val
     python -m src.dataset.download chartqa
 
-Install requirements-dataset.txt first. Only managed cache files are replaced;
+Install the dataset extra first (python -m pip install -e '.[dataset]').
+Only managed cache files are replaced;
 existing split directories are never overwritten. Run one downloader per output.
 """
 from __future__ import annotations
@@ -245,7 +246,7 @@ def main(argv: list[str] | None = None) -> None:
     except KeyboardInterrupt:
         parser.exit(130, "Download interrupted; rerun the command to retry.\n")
     except ImportError as exc:
-        parser.exit(2, f"error: {exc}. Install requirements-dataset.txt.\n")
+        parser.exit(2, f"error: {exc}. Install the dataset extra: python -m pip install -e '.[dataset]'.\n")
     except Exception as exc:
         parser.exit(2, f"error: {exc}\nCheck source access, quota, network, and free disk space; rerun to retry.\n")
 

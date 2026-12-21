@@ -1127,7 +1127,7 @@ import src.presentation
 try:
     src.borealis.borealis_theme()
 except RuntimeError as exc:
-    assert 'requirements-app.txt' in str(exc)
+    assert "pip install -e '.[app]'" in str(exc)
 else:
     raise AssertionError('theme factory should require Gradio')
 """

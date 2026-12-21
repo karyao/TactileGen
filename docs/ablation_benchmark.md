@@ -31,7 +31,7 @@ augmentation settings differ as intended: the baseline has mosaic 1.0 and HSV
 ## Commands
 
 Run from the repository root with the environment specified in
-`requirements-model.txt`. On this machine, it is
+the `model` extra. On this machine, it is
 `/private/tmp/tactile-yolo-venv/bin/python`.
 
 ```bash

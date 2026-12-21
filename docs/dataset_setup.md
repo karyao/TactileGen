@@ -6,7 +6,7 @@ ignored `data/`; model/OCR dependencies are separate from download dependencies.
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements-dataset.txt
+python -m pip install -e '.[dataset]'
 python -m src.dataset.download plotqa --splits val
 python -m src.dataset.download chartqa --splits val
 ```
@@ -87,7 +87,7 @@ bars. Keep raw data and YOLO output on the same filesystem for hard links.
 Use new output directories for conversion and cleanup.
 
 ```bash
-python -m pip install -r requirements-model.txt
+python -m pip install -e '.[model]'
 python -m src.dataset.download plotqa
 for split in train val test; do
   python -m src.dataset.prepare_plotqa \
@@ -172,7 +172,7 @@ Install the training dependencies and fine-tune the tracked checkpoint for both
 bar orientations on an NVIDIA GPU:
 
 ```bash
-python -m pip install -r requirements-model.txt
+python -m pip install -e '.[model]'
 python -m src.baseline.train_yolo \
   --data-root data/bars_combined_clean \
   --weights models/yolo_bars_hv/best.pt \

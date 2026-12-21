@@ -1,3 +1,0 @@
-# Dataset downloads only; no detector, OCR, or app dependencies.
-gdown>=5.2,<6
-huggingface-hub>=1.0,<2
