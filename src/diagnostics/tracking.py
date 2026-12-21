@@ -18,6 +18,8 @@ import traceback
 import uuid
 import weakref
 
+from src.diagnostics.pipeline_logging import configure_pipeline_logging
+
 
 LOGGER = logging.getLogger("src.gradio_app")
 STAGES = (
@@ -45,12 +47,7 @@ def _normalize_event_evidence(value):
 
 def configure_analysis_logging() -> None:
     """Make app summaries visible without configuring third-party loggers."""
-    if not LOGGER.handlers:
-        handler = logging.StreamHandler()
-        handler.setFormatter(logging.Formatter("%(levelname)s %(message)s"))
-        LOGGER.addHandler(handler)
-    LOGGER.setLevel(logging.INFO)
-    LOGGER.propagate = False
+    configure_pipeline_logging(LOGGER)
 
 
 def _model_metadata(model) -> dict:
@@ -181,8 +178,9 @@ class AnalysisDiagnostics:
         )
         if not captured:
             self.exception("analysis", exc)
-            self.log("analysis failed: %s: %s", type(exc).__name__,
-                     str(exc).replace("\n", " ")[:240], level=logging.ERROR)
+            self.log("stage=analysis outcome=failed type=%s message=%s",
+                     type(exc).__name__, str(exc).replace("\n", " ")[:240],
+                     level=logging.ERROR)
 
     @contextmanager
     def stage(self, name: str, *, blocked_errors: tuple[type[Exception], ...] = ()):

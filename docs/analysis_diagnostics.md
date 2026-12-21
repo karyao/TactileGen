@@ -159,6 +159,20 @@ Larger sizes increase resource use, so start with `--batch 1` for these comparis
 
 Later review edits do not change the original analysis archive.
 
+## Failure logs
+
+Each analysis has a run ID in the browser, terminal log, and diagnostic ZIP.
+Terminal lines include the stage and outcome; the ZIP's `diagnostics.json` has
+the exception type and traceback for failed stages, including recoverable OCR,
+legend, and category reread failures. Expected chart interpretation blockers
+remain marked as blocked rather than failed.
+
+The image-to-tactile CLI (`python -m src.tactile.pipeline`) also prints a run ID
+with stage and outcome lines on stderr. Use that ID to group lines from one
+invocation. An unexpected failure includes a traceback in the terminal; input
+errors and chart interpretation blockers keep concise messages and the existing
+exit codes. The CLI does not create a diagnostic ZIP.
+
 ## Archive contents
 
 The filename is `analysis-diagnostics-<run_id>.zip`.

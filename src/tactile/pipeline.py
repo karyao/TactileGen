@@ -17,12 +17,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
+from contextvars import ContextVar
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
 from src.bar_orientation import BarOrientationResult, resolve_bar_orientation
+from src.diagnostics.pipeline_logging import PipelineRunLog, configure_pipeline_logging
 from src.ocr.config import CHART_OCR_ENGINES, DEFAULT_OCR_ENGINE
 from src.contract_io import write_detection_frame
 from src.contracts import (
@@ -47,6 +50,21 @@ from src.tactile.svg import render_svg
 DEFAULT_WEIGHTS = Path("models/yolo_bars_hv/best.pt")
 OVERVIEW_RULE = "overview_first"
 EXIT_OK, EXIT_ERROR, EXIT_NEEDS_INPUT, EXIT_CANNOT_BUILD, EXIT_UNCONFIRMED = 0, 1, 2, 3, 4
+LOGGER = logging.getLogger("src.tactile.pipeline")
+_ACTIVE_RUN: ContextVar[PipelineRunLog | None] = ContextVar("tactile_pipeline_run", default=None)
+
+
+def _stage(name, operation, *, blocked_errors=()):
+    run_log = _ACTIVE_RUN.get()
+    return (run_log.stage(name, operation, blocked_errors=blocked_errors)
+            if run_log is not None else operation())
+
+
+def _expected_failure(stage: str, exc: Exception) -> None:
+    run_log = _ACTIVE_RUN.get()
+    if run_log is not None:
+        run_log.event(stage, "blocked", detail=f"{type(exc).__name__}: {exc}",
+                      level=logging.WARNING)
 
 
 OCR_ENGINES = CHART_OCR_ENGINES
@@ -104,8 +122,10 @@ def analyse(image_path: Path, weights: Path, ocr_engine: str = DEFAULT_OCR_ENGIN
     image = cv2.imread(str(image_path))
     if image is None:
         raise FileNotFoundError(f"Could not read image: {image_path}")
-    raw_frame = run_detection(load_model(weights), image_path, confidence=confidence,
-                              nms_iou=nms_iou, imgsz=imgsz)
+    raw_frame = _stage("detection", lambda: run_detection(
+        load_model(weights), image_path, confidence=confidence,
+        nms_iou=nms_iou, imgsz=imgsz),
+        blocked_errors=(FileNotFoundError, ValueError))
     if detection_json is not None:
         detection_json.parent.mkdir(parents=True, exist_ok=True)
         write_detection_frame(detection_json, raw_frame)
@@ -115,30 +135,40 @@ def analyse(image_path: Path, weights: Path, ocr_engine: str = DEFAULT_OCR_ENGIN
     frame = resolution.effective_frame
     assert frame is not None
     backend, language = _ocr_backend(ocr_engine)
-    ocr = run_ocr(image, frame, backend, language)
+    ocr = _stage("ocr", lambda: run_ocr(image, frame, backend, language))
     try:
         reduced = frame
         if resolution.orientation != "horizontal":
             # Which bars to drop is decided from the template match alone; the colour resolution
             # that names the series would otherwise keep low-confidence bars this rule removes.
-            reduced = drop_unmatched_bars(
-                frame, match_legend_to_bars(image, frame, ocr, resolve_by_colour=False)) or frame
-        colour_filter = filter_bars_by_legend(
+            reduced = _stage("legend_matching", lambda: drop_unmatched_bars(
+                frame, match_legend_to_bars(image, frame, ocr,
+                                            resolve_by_colour=False))) or frame
+        colour_filter = _stage("legend_matching", lambda: filter_bars_by_legend(
             image, reduced, ocr,
-            bar_role="horizontal_bar" if resolution.orientation == "horizontal" else "vertical_bar")
+            bar_role="horizontal_bar" if resolution.orientation == "horizontal" else "vertical_bar"))
         legend_mapping = colour_filter.mapping
         mismatched_bar_ids = colour_filter.mismatched_bar_ids
         if resolution.orientation == "horizontal":
-            spec = reconstruct_hbar(frame, ocr, image, legend_mapping=legend_mapping,
-                                    mismatched_bar_ids=mismatched_bar_ids)
+            spec = _stage("reconstruction", lambda: reconstruct_hbar(
+                frame, ocr, image, legend_mapping=legend_mapping,
+                mismatched_bar_ids=mismatched_bar_ids),
+                blocked_errors=(ChartInterpretationError,))
         else:
-            spec = reconstruct_vbar(reduced, ocr, image, legend_mapping=legend_mapping,
-                                    mismatched_bar_ids=mismatched_bar_ids)
+            spec = _stage("reconstruction", lambda: reconstruct_vbar(
+                reduced, ocr, image, legend_mapping=legend_mapping,
+                mismatched_bar_ids=mismatched_bar_ids),
+                blocked_errors=(ChartInterpretationError,))
             if should_reread_categories(ocr_engine, resolution.orientation, spec):
                 try:
                     spec = reread_categories(spec, frame, image)
                 except Exception as exc:
-                    print(f"Category label retry was unavailable: {exc}", file=sys.stderr)
+                    run_log = _ACTIVE_RUN.get()
+                    if run_log is not None:
+                        run_log.logger.exception("[run %s] stage=category_reread outcome=failed",
+                                                 run_log.run_id)
+                    else:
+                        print(f"Category label retry was unavailable: {exc}", file=sys.stderr)
         return replace(spec, flags=[*spec.flags, *cut_off_flags(frame, image)]), None, frame
     except ChartInterpretationError as error:
         return None, error, frame
@@ -258,13 +288,14 @@ def review_reasons(spec) -> list[dict[str, str]]:
     return reasons
 
 
-def run(args, *, analyse_fn=analyse, input_fn=input, stdin_is_tty=None,
+def _run_impl(args, *, analyse_fn=analyse, input_fn=input, stdin_is_tty=None,
         out=None, err=None) -> int:
     out, err = out or sys.stdout, err or sys.stderr
     tty = sys.stdin.isatty() if stdin_is_tty is None else stdin_is_tty
     try:
         overrides = build_overrides(args)
     except (ValueError, OSError) as exc:
+        _expected_failure("overrides", exc)
         print(f"Error: {exc}", file=err)
         return EXIT_ERROR
 
@@ -281,6 +312,7 @@ def run(args, *, analyse_fn=analyse, input_fn=input, stdin_is_tty=None,
     try:
         spec, provenance = apply_overrides(spec, overrides)
     except ValueError as exc:
+        _expected_failure("overrides", exc)
         print(f"Error: {exc}", file=err)
         return EXIT_ERROR
     result = check_completeness(spec)
@@ -329,6 +361,7 @@ def run(args, *, analyse_fn=analyse, input_fn=input, stdin_is_tty=None,
         else:
             pages = layout_vertical_bar_chart_pages(chart, x_labels=args.x_labels)
     except ValueError as exc:
+        _expected_failure("layout", exc)
         print(f"The tactile layout rejected this chart: {exc}", file=err)
         return EXIT_ERROR
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -370,6 +403,28 @@ def run(args, *, analyse_fn=analyse, input_fn=input, stdin_is_tty=None,
         print(f"--strict: {len(blocking)} BANA violation(s) found.", file=err)
         return EXIT_ERROR
     return EXIT_OK
+
+
+def run(args, *, analyse_fn=analyse, input_fn=input, stdin_is_tty=None,
+        out=None, err=None) -> int:
+    """Run one CLI request with a correlation ID, without changing caller streams."""
+    run_log = PipelineRunLog(LOGGER)
+    token = _ACTIVE_RUN.set(run_log)
+    run_log.event("pipeline", "started")
+    try:
+        result = _run_impl(args, analyse_fn=analyse_fn, input_fn=input_fn,
+                           stdin_is_tty=stdin_is_tty, out=out, err=err)
+        outcome = ("succeeded" if result == EXIT_OK else
+                   "failed" if result == EXIT_ERROR else "blocked")
+        run_log.event("pipeline", outcome,
+                      detail=f"exit_code={result}")
+        return result
+    except Exception:
+        if not run_log.failure_logged:
+            LOGGER.exception("[run %s] stage=pipeline outcome=failed", run_log.run_id)
+        raise
+    finally:
+        _ACTIVE_RUN.reset(token)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -432,11 +487,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
+    configure_pipeline_logging(LOGGER)
     args = parse_args(argv)
-    return run(args, analyse_fn=partial(
-        analyse, ocr_engine=args.ocr, confidence=args.confidence, nms_iou=args.nms_iou,
-        imgsz=args.imgsz, detection_json=args.detection_json,
-    ))
+    try:
+        return run(args, analyse_fn=partial(
+            analyse, ocr_engine=args.ocr, confidence=args.confidence, nms_iou=args.nms_iou,
+            imgsz=args.imgsz, detection_json=args.detection_json,
+        ))
+    except Exception:
+        print("Error: Unexpected pipeline failure; inspect the run log above.", file=sys.stderr)
+        return EXIT_ERROR
 
 
 if __name__ == "__main__":

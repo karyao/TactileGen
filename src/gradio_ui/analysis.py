@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -380,6 +381,9 @@ def _retry_category_labels(candidate, orientation_frame, image, ocr_engine,
     except Exception as exc:
         if diagnostics is not None:
             diagnostics.exception("reconstruction", exc)
+            diagnostics.log("stage=category_reread outcome=failed type=%s message=%s",
+                            type(exc).__name__, str(exc).replace("\n", " ")[:240],
+                            level=logging.ERROR)
             diagnostics.warning("category_reread_unavailable", "reconstruction")
         else:
             LOGGER.exception("Category label retry was unavailable")
