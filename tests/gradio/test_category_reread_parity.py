@@ -71,6 +71,28 @@ def run_both(image_path, frame, spec, engine, retry):
     return cli_spec, result, diagnostics, cli_retry, ui_retry
 
 
+def test_category_reread_uses_preselection_frame(tmp_path):
+    image_path, frame, spec = chart_fixture(tmp_path)
+    selected = DetectionFrame(
+        frame.source_key, frame.width, frame.height,
+        tuple(d for d in frame.detections if d.id != "bar"),
+    )
+    ocr = OCRFrame(frame.source_key, ())
+    with (patch("src.gradio_ui.analysis.run_detection", return_value=frame),
+          patch("src.gradio_ui.analysis.run_ocr", return_value=ocr),
+          patch("src.gradio_ui.analysis.match_legend_to_bars"),
+          patch("src.gradio_ui.analysis.drop_unmatched_bars", return_value=selected),
+          patch("src.gradio_ui.analysis.filter_bars_by_legend", side_effect=passthrough_filter),
+          patch("src.gradio_ui.analysis.reconstruct_vbar", return_value=spec) as reconstruct,
+          patch("src.gradio_ui.analysis.cut_off_flags", return_value=[]),
+          patch("src.gradio_ui.analysis.should_reread_categories", return_value=True),
+          patch("src.gradio_ui.analysis.reread_categories", return_value=spec) as reread):
+        result = analyze_image(object(), image_path, .25, .7, ocr_backend=object())
+    assert result.detection_frame is selected
+    assert reconstruct.call_args.args[0] is selected
+    assert reread.call_args.args[1] is result.orientation_result.effective_frame
+
+
 @pytest.mark.parametrize("engine", ["tesseract", "hybrid"])
 def test_partial_recovery_matches_cli_and_reaches_review_export_and_diagnostics(tmp_path, engine):
     image_path, frame, spec = chart_fixture(tmp_path)
