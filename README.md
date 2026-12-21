@@ -43,6 +43,14 @@ The app uses [the vertical + horizontal checkpoint](models/yolo_bars_hv/best.pt)
 See the [diagnostics guide](docs/analysis_diagnostics.md) for setup,
 troubleshooting, and size comparisons.
 
+## Tests
+
+From the repository root, run:
+
+```bash
+python3.12 -m pytest
+```
+
 ## Command-line tools
 
 For CLI-only use, install `requirements-ocr.txt` and `requirements-model.txt`;
