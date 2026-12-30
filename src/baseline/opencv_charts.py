@@ -31,7 +31,6 @@ TYPE_CLASS = CHART_MARK_ROLE
 
 def _plot_masks(image):
     import cv2
-    import numpy as np
 
     left, top, right, bottom = _plot_bounds(image)
     plot = image[top:bottom, left + 3:right]

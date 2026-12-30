@@ -10,7 +10,7 @@ from src.contracts import BarSeries, SeriesSpec, VerticalBarChart, VerticalBarSp
 from src.tactile import check_layout, constants, layout_vertical_bar_chart
 from src.tactile.braille import has_numeric_indicator, to_braille
 from src.tactile.completeness import spec_to_chart_with_notes
-from src.tactile.layout import BrailleLabel, layout_vertical_bar_chart_pages
+from src.tactile.layout import layout_vertical_bar_chart_pages
 from src.tactile import layout as vertical_layout
 from src.tactile.value_labels import significant_cap, value_text
 
