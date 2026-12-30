@@ -142,17 +142,16 @@ official splits and check for duplicate images across sources before training.
 
 ## Train on PlotQA and ChartQA together
 
-After preparing both datasets, combine their YOLO roots, then check for exact
-image leakage across the combined splits. The example assumes the preparation
-outputs are `data/plotqa_yolo_bars` and `data/chartqa_yolo_bars`; replace those
-paths with the output directories you used. All three splits must exist in each
-input. Combined and cleaned output directories must be new, on the same
-filesystem as the prepared data.
+After preparing both datasets, combine `dataset_yolo_vbars` and
+`dataset_yolo_chartqa`, then check for exact image leakage across the combined
+splits. These are the output directories created above. All three splits must
+exist in each input. Combined and cleaned output directories must be new, on
+the same filesystem as the prepared data.
 
 ```bash
 python -m src.dataset.combine \
-  --plotqa data/plotqa_yolo_bars \
-  --chartqa data/chartqa_yolo_bars \
+  --plotqa dataset_yolo_vbars \
+  --chartqa dataset_yolo_chartqa \
   --output data/bars_combined
 python -m src.dataset.remove_split_leakage \
   --source data/bars_combined \

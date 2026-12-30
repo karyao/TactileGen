@@ -40,7 +40,7 @@ Only this adapter substitutes missing, null, or blank titles with `Untitled char
 `X axis`, and `Y axis`. `placeholder_fields` records substituted field names in
 title/x-axis/y-axis order, separately from chart JSON. Nonblank titles, categories,
 values, ordering, and supported optional fields pass through to contract validation.
-The Stage 2 model prompt should request `null` for absent titles.
+The Gemma extraction prompt requests `null` for absent titles.
 
 ## Handoffs
 
@@ -87,7 +87,7 @@ to JSON only when some value is rescued.
 
 `tests/fixtures/contracts/` contains a small synthetic chart image plus
 matching `detections.json`, `ocr.json`, and `vertical_bar_chart.json`. The PNG
-lets future OCR work test cropping without downloading PlotQA. The JSON proves
+lets OCR tests use an image without downloading PlotQA. The JSON proves
 the data handoffs; it does not claim Tesseract can read the synthetic text.
 
 ```python
@@ -106,8 +106,8 @@ assert detections.source_key == ocr.source_key == chart.source_key
 All three JSON files use `schema_version: 1`. JSON validation happens when a
 fixture or optional interchange file is loaded. In-process stages use the
 typed objects directly and should not serialize whole datasets or write a
-file per image by default. Representative throughput and memory measurements
-belong to the model and end-to-end pipeline tasks.
+file per image by default. Measure throughput and memory in evaluation runs,
+not in these contracts.
 
 ## VerticalBarSpec (schema 0.2)
 
