@@ -134,8 +134,7 @@ and tactile rendering. A real-model acceptance check remains separate: extract
 one vertical and one horizontal chart, correct a value, inspect the preview and
 reviewed chart, and download the clean ZIP.
 
-For the combined app, install `requirements-vlm-app.txt` in one pip command.
-It selects Gradio 6.17.x, compatible with Transformers 4's Hugging Face Hub <1
-requirement, and resolves TorchVision together with Torch. Restart the running
-server after package installation. The Gemma loader defaults `USE_TF=0` because
-it uses PyTorch and does not need an unrelated TensorFlow installation.
+The `vlm-app` extra shown above installs the combined app's dependencies in
+one pip command. It selects Gradio 6.17.x for Transformers 4 compatibility
+and resolves TorchVision with Torch. Restart the server after installation.
+The Gemma loader sets `USE_TF=0` because it uses PyTorch, not TensorFlow.
