@@ -1,38 +1,34 @@
 # Experiments and reproduction
 
-This guide collects the dataset preparation, inference, and evaluation commands
-for [TactileGen](../README.md). Run them from the repository root. PlotQA data
-is downloaded separately and is not included in this repository.
+This guide records inference and evaluation commands for [TactileGen](../README.md).
+Run them from the repository root. For PlotQA downloads and preparation, follow
+[dataset setup](dataset_setup.md); the data is not included in this repository.
 
 ## Architecture
 
-Solid arrows show the dataset preparation and trained-detector inference
-available today. Dashed arrows show stages still needed to make a tactile file.
+Dataset preparation supports the experiments below. The app and image-to-SVG
+command use a bundled checkpoint, so they do not need PlotQA. The SVG pages
+still need review before embossing.
 
 ```mermaid
 flowchart LR
-    A["PlotQA PNGs and annotations"] --> B["Convert to YOLO splits"]
-    B --> C["Remove exact split duplicates"]
-    C --> D["Clean YOLO dataset"]
-    D --> E["Train detector"]
-    F["Chart PNG"] --> G["Run trained detector"]
-    E --> G
-    G --> DF["DetectionFrame"]
-    DF -.-> H["OCR text regions"]
-    F -.-> H
-    DF --> LM["Legend matcher"]
-    H --> LM
-    F --> LM
-    DF -.-> I["Chart interpretation"]
-    H -. "OCRFrame" .-> I
-    LM -. "LegendMappingFrame" .-> I
-    I -. "VerticalBarChart" .-> J["Tactile renderer"]
-    J -.-> K["Embosser-ready file"]
+    A["PlotQA data"] --> B["Prepare and clean YOLO splits"]
+    B --> C["Detector training experiments"]
+
+    D["Chart image"] --> E["YOLO detection"]
+    F["Bundled checkpoint"] --> E
+    E --> G["Resolve bar orientation"]
+    G --> H["OCR and legend matching"]
+    D --> H
+    H --> I["Reconstruct bar chart"]
+    I --> J["Check and correct chart text"]
+    J --> K["Tactile layout and rule checks"]
+    K --> L["SVG pages for review"]
 ```
 
-The OpenCV predictors and evaluators provide a separate benchmark for chart
-detection. See [chart stage contracts](contracts.md) for the planned
-handoffs.
+The OpenCV predictors and evaluators provide a separate chart-detection
+benchmark. See [chart stage contracts](contracts.md) for the current data
+formats between stages.
 
 ## Trained YOLO detector baseline
 
@@ -72,8 +68,9 @@ python3.12 -m src.baseline.yolo_bars evaluate --data-root dataset_yolo_vbars_cle
 
 ```bash
 python3.12 -m src.baseline.yolo_bars evaluate --data-root dataset_yolo_vbars_clean --split test --weights models/yolo_vbars/best.pt --output-dir output/yolo_test
-python3.12 -m src.baseline.opencv_bars evaluate --data-root dataset_yolo_vbars_clean --split test --output-dir output/opencv_clean_test
 ```
+
+For the OpenCV comparison, use the [vertical-bar baseline](#opencv-vertical-bar-baseline) below.
 
 For standard detection mAP, run Ultralytics validation separately on the same
 test split. Its mAP and the fixed-threshold bar metrics answer different
@@ -143,7 +140,7 @@ parallel subprocesses:
 ```bash
 python3.12 -m pip install -e '.[model,ocr]'
 python3.12 -m src.baseline.ocr evaluate \
-  --annotations data/annotations_test.json \
+  --annotations data/plotqa/test/annotations.json \
   --data-root dataset_yolo_vbars_clean \
   --weights models/yolo_vbars/best.pt \
   --limit 10 \
@@ -182,7 +179,7 @@ write aggregate metrics to `metrics.json` and diagnostics to `assignments.csv`.
 
 ```bash
 .venv/bin/python -m src.baseline.legend_matching evaluate \
-  --annotations data/annotations_validation.json \
+  --annotations data/plotqa/val/annotations.json \
   --data-root dataset_yolo_vbars_clean \
   --split val \
   --track both \
@@ -195,7 +192,7 @@ grid. Never calibrate on the test split.
 
 ```bash
 .venv/bin/python -m src.baseline.legend_matching calibrate \
-  --annotations data/annotations_validation.json \
+  --annotations data/plotqa/val/annotations.json \
   --data-root dataset_yolo_vbars_clean \
   --split val \
   --output-dir output/legend_matching_calibration
@@ -214,7 +211,7 @@ authoritative boxes and text; they do not represent full YOLO/OCR performance.
 python3.12 -m pip install -e '.[model,ocr]'
 python3.12 -m src.baseline.ocr evaluate \
   --engine rapidocr \
-  --annotations data/annotations_test.json \
+  --annotations data/plotqa/test/annotations.json \
   --data-root dataset_yolo_vbars_clean \
   --weights models/yolo_vbars/best.pt \
   --limit 10 \
@@ -237,107 +234,58 @@ mAP50 **0.8325** and mAP50–95 **0.8141** across the roles present in these
 charts. Vertical-bar mAP50–95 was **0.9317**. Its machine-readable report is
 `output/yolo_map_test/metrics.json`.
 
-## Set up
-
-Start with the [dataset setup guide](dataset_setup.md) for repeatable downloads,
-source versions, licenses, and a fresh-clone preparation/evaluation walkthrough.
-
-1. Download images and train annotations from [PlotQA Dataset](https://github.com/NiteshMethani/PlotQA/blob/master/PlotQA_Dataset.md)
-2. Run `python3 src/dataset/prepare_plotqa.py` from the repository root to get data ready for YOLO.
-
-To prepare only vertical categorical bar charts, use a new output directory:
-
-```bash
-python3 src/dataset/prepare_plotqa.py --chart-types vbar_categorical --output dataset_yolo_vbars
-```
-
-Pass multiple types after `--chart-types` to include each of them, for example
-`--chart-types vbar_categorical hbar_categorical`. Supported types are
-`hbar_categorical`, `vbar_categorical`, `dot_line`, and `line`. Without the option,
-all four types are included. Filtered runs require an output directory with no
-existing images or labels in the selected split. Use `--split val` or `--split test`
-with the corresponding PlotQA image directory and annotation JSON. Conversion
-also writes `chart_types_<split>.csv` for image-level chart-type ground truth.
-
 ## OpenCV vertical-bar baseline
 
-Install the baseline dependencies in a virtual environment:
+Use the virtual environment from the [README](../README.md). The app install
+already includes OpenCV; for this baseline alone, install the base package:
 
 ```bash
-python3 -m pip install -e .
+.venv/bin/python -m pip install -e .
 ```
 
-The OpenCV predictor detects vertical bars from pixels only. For a single PNG:
+On Windows PowerShell, replace `.venv/bin/python` with
+`.\.venv\Scripts\python.exe` in these commands.
+
+The OpenCV predictor detects vertical bars from pixels. Try the bundled chart:
 
 ```bash
-python3 -m src.baseline.opencv_bars predict --image data/png_validation/22410.png --output-dir output/prediction
+.venv/bin/python -m src.baseline.opencv_bars predict --image tests/fixtures/contracts/val/example.png --output-dir output/opencv_prediction
 ```
 
-The existing `dataset_yolo_vbars` directory has train images and YOLO labels.
-Use it to check that the pipeline runs, then convert PlotQA validation data into
-the same directory for a provisional score:
+Follow [dataset setup](dataset_setup.md) to prepare cleaned PlotQA splits.
+Then evaluate the untouched test split; add `--limit 8` for a smoke test:
 
 ```bash
-python3 src/dataset/prepare_plotqa.py --annotations data/annotations_validation.json --images data/png_validation --output dataset_yolo_vbars --split val --chart-types vbar_categorical
-python3 -m src.baseline.opencv_bars evaluate --data-root dataset_yolo_vbars --split val --output-dir output/validation
+.venv/bin/python -m src.baseline.opencv_bars evaluate --data-root dataset_yolo_vbars_clean --split test --output-dir output/opencv_clean_test
 ```
 
-Evaluation reads YOLO labels only after prediction. It reports precision,
-recall, F1, and exact bar-count accuracy at box IoU 0.5. A train-split run is
-only a smoke test, not an unbiased accuracy estimate. After downloading the
-official test annotation JSON, score the untouched test split with:
+Evaluation compares predictions with YOLO labels at box IoU 0.5. It reports
+precision, recall, F1, and exact bar-count accuracy. A train-split run is only
+a smoke test, not an unbiased accuracy estimate.
+
+## Experimental four-type OpenCV baseline
+
+This predictor covers `hbar_categorical`, `vbar_categorical`, `dot_line`, and
+`line`. It reports chart-type accuracy and data-mark detection. The known-type
+result is diagnostic only: it uses annotations to select a detector.
+
+Prepare the full validation split in a new `dataset_yolo_all` directory:
 
 ```bash
-python3 src/dataset/prepare_plotqa.py --annotations data/annotations_test.json --images data/png_test/png --output dataset_yolo_vbars --split test --chart-types vbar_categorical
-python3 -m src.baseline.opencv_bars evaluate --data-root dataset_yolo_vbars --split test --output-dir output/test_vertical_full
-```
-
-PlotQA reuses numeric image IDs across splits. Keep each PNG directory paired
-with its own annotation JSON; copying validation PNGs over `data/png` makes the
-training annotations incorrect.
-
-## Remove exact image leakage before YOLO training
-
-Some PlotQA vertical-bar images are byte-identical across official splits. From
-the repository root, prepare all three splits, then create a cleaned copy:
-
-```bash
-python3 src/dataset/remove_split_leakage.py
-```
-
-For matching images, the command keeps the test copy first, then validation,
-then training. It writes `leakage_report.json` with removed IDs and hashes, and
-`data.yaml` with the split paths and 15 class names. Use the clean dataset for
-YOLO training and evaluation; models trained on the original data need
-retraining. This checks byte-identical PNGs only.
-
-The output directory must be new. To run the cleaner again, pass a different
-`--output` path. PNGs in the cleaned dataset are hard-linked to the source to
-save disk space, so editing one also changes the corresponding source PNG.
-Keep source and output on the same filesystem.
-
-For the experimental four-type baseline, convert the full validation split and
-run the chart predictor. It returns one of the four PlotQA types and the
-corresponding data-mark boxes. The report includes chart-type accuracy and
-mark detection with predicted type and known type; the known-type result is a
-diagnostic only, since it uses annotation metadata to select a detector.
-
-```bash
-python3 src/dataset/prepare_plotqa.py --annotations data/annotations_validation.json --images data/png_validation --output dataset_yolo_all --split val
-python3 -m src.baseline.opencv_charts predict --image data/png_validation/5571.png --output-dir output/chart_prediction
-python3 -m src.baseline.opencv_charts evaluate --data-root dataset_yolo_all --split val --limit-per-type 100 --output-dir output/chart_validation_sample
+.venv/bin/python -m src.dataset.prepare_plotqa --annotations data/plotqa/val/annotations.json --images data/plotqa/val/png --output dataset_yolo_all --split val
+.venv/bin/python -m src.baseline.opencv_charts predict --image tests/fixtures/contracts/val/example.png --output-dir output/chart_prediction
+.venv/bin/python -m src.baseline.opencv_charts evaluate --data-root dataset_yolo_all --split val --limit-per-type 100 --output-dir output/chart_validation_sample
 ```
 
 `--limit-per-type` selects a reproducible random sample (seed 0) from each
-chart type. Remove it to evaluate the complete validation split. The
-line-segment boxes in PlotQA are often extremely thin; interpret their box-IoU
-score separately from bar and dot scores. The conversion command prints how
-many zero-area annotations could not be encoded as YOLO boxes.
+chart type. Remove it to evaluate the complete validation split. PlotQA
+line-segment boxes are often very thin; interpret their box-IoU score
+separately from bar and dot scores. Conversion reports zero-area annotations
+that cannot be encoded as YOLO boxes.
 
-Prepare the all-type test split with `--annotations data/annotations_test.json`,
-`--images data/png_test/png`, and `--split test`, then run
-`opencv_charts evaluate --data-root dataset_yolo_all --split test`. Omit
-`--limit-per-type` to score all test charts.
+To evaluate all test charts, prepare the test split in the same output root:
 
-See [chart stage contracts](contracts.md) for the shared detection, OCR, and
-vertical-bar data formats used by future pipeline stages.
+```bash
+.venv/bin/python -m src.dataset.prepare_plotqa --annotations data/plotqa/test/annotations.json --images data/plotqa/test/png --output dataset_yolo_all --split test
+.venv/bin/python -m src.baseline.opencv_charts evaluate --data-root dataset_yolo_all --split test --output-dir output/chart_test
+```
