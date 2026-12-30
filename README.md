@@ -45,7 +45,8 @@ py -3.12 -m venv .venv
 
 Keep the terminal open and visit the URL it prints, normally
 `http://127.0.0.1:7860`. In **Detector + OCR**, choose **Example chart** and
-**Analyze chart**. Check the text and values, then select
+**Analyze chart**. Check the text and values. In **Chart text · editable**,
+fill missing text; the example title is **AB**. Then select
 **Generate tactile graphic**. You can also upload your own chart. The first
 RapidOCR analysis may download OCR models. When generation finishes, review
 **Tactile review pages**, then select **Download clean tactile SVGs (ZIP)** to
