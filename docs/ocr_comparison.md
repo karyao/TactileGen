@@ -10,9 +10,10 @@ text regions with the same detector checkpoint and scoring thresholds.
 The title-fix tables use each engine's own pre-fix run as its reference. The
 final comparison uses Tesseract as the established reference, so every delta
 is `RapidOCR - Tesseract`. Accuracy increases are favorable; error-rate
-decreases are favorable. RapidOCR's pre-fix title CER comes from the preserved
-`output/rapidocr_test_pre_title_fix/metrics.json` artifact; the remaining
-displayed values are reported in the two baseline documents.
+decreases are favorable. RapidOCR's pre-fix title CER came from a local
+`output/rapidocr_test_pre_title_fix/metrics.json` run. The ignored `output/`
+directory is not included in a fresh clone. The remaining displayed values
+are reported in the two baseline documents.
 
 ## Effect of the shared chart-title fix
 

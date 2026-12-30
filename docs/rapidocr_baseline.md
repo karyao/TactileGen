@@ -58,7 +58,7 @@ end-to-end aggregate still counts missed and extra detections.
 
 ## Dataset and scoring details
 
-- Source annotations: `data/annotations_test.json`
+- Original run's source annotations: `data/annotations_test.json`
 - Selected images: `dataset_yolo_vbars_clean/images/test`
 - Detector: `models/yolo_vbars/best.pt`
 - Detector confidence: 0.25
@@ -100,14 +100,15 @@ changed the principal measurements as follows:
 
 ## Reproduction and artifacts
 
-From the repository root, install the detector and RapidOCR dependencies, then
-run the full evaluation:
+Use [dataset setup](dataset_setup.md) to prepare the test annotations and
+cleaned YOLO split. From the repository root, install the detector and
+RapidOCR dependencies, then run the full evaluation:
 
 ```bash
 python3.12 -m pip install -e '.[model,ocr]'
 python3.12 -m src.baseline.ocr evaluate \
   --engine rapidocr \
-  --annotations data/annotations_test.json \
+  --annotations data/plotqa/test/annotations.json \
   --data-root dataset_yolo_vbars_clean \
   --weights models/yolo_vbars/best.pt \
   --workers 8 \

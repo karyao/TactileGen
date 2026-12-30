@@ -229,7 +229,7 @@ the test scope and details.
 - [Dataset setup](docs/dataset_setup.md) — repeatable PlotQA and ChartQA downloads.
 - [Experiments and reproduction](docs/experiments.md) — datasets, detection results,
   training, and evaluation commands.
-- [YOLO ablation benchmark](docs/ablation_benchmark.md) — model comparisons.
+- [YOLO ablation benchmark](docs/ablation_benchmark.md) — partial results and remaining runs.
 - [OCR comparison](docs/ocr_comparison.md) — Tesseract and RapidOCR results.
 - [Gemma baseline](docs/gemma_baseline.md) — optional image-to-chart Python API, CLI, and diagnostic artifacts.
 - [Remote Gemma workflow](docs/gemma_remote_workflow.md) — copy an image, start the app, and connect through SSH.

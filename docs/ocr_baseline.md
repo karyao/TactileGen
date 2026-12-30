@@ -65,7 +65,7 @@ this; see [Chart title clipping](#chart-title-clipping).
 
 ## Dataset and scoring details
 
-- Source annotations: `data/annotations_test.json`
+- Original run's source annotations: `data/annotations_test.json`
 - Selected images: `dataset_yolo_vbars_clean/images/test`
 - Model: `models/yolo_vbars/best.pt`
 - Detector confidence: 0.25
@@ -158,11 +158,12 @@ probably the 83 extra title detections scored as spurious; this was not tested.
 
 ## Reproduction and artifacts
 
-Run the full evaluation from the repository root:
+Use [dataset setup](dataset_setup.md) to prepare the test annotations and
+cleaned YOLO split. Then run the full evaluation from the repository root:
 
 ```bash
 OMP_THREAD_LIMIT=1 .venv/bin/python -m src.baseline.ocr evaluate \
-  --annotations data/annotations_test.json \
+  --annotations data/plotqa/test/annotations.json \
   --data-root dataset_yolo_vbars_clean \
   --weights models/yolo_vbars/best.pt \
   --workers 8 \

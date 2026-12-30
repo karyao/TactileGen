@@ -1,5 +1,10 @@
 # Gemma 3 4B PlotQA accuracy baseline
 
+This is a recorded evaluation, not a setup guide. The checked-in
+[metrics](metrics.json) and [manifest](manifest.json) preserve its results and
+inputs. Its two-orientation image set differs from the vertical-only example
+in [dataset setup](../../dataset_setup.md).
+
 We evaluated `google/gemma-3-4b-it` on **22,534 PlotQA test bar charts**. Gemma returned a chart that passed schema validation for **10,378 inputs (46.05%)**. Across all **263,276** annotated numeric values, **20,550 (7.81%)** were recovered within the evaluation tolerance. Use this all-values score as the headline for future runs with the same inputs and scoring rules.
 
 ## Evaluation scope
