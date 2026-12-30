@@ -51,8 +51,10 @@ RapidOCR analysis may download OCR models and take longer.
   engines. Tesseract and Hybrid require the Tesseract executable and language
   data, installed separately from the Python package. On macOS with Homebrew,
   run `brew install tesseract`; on Ubuntu/Debian, run
-  `sudo apt-get install tesseract-ocr tesseract-ocr-eng`. Check that
-  `tesseract --list-langs` includes `eng`. Use `--ocr hybrid` to select Hybrid
+  `sudo apt-get install tesseract-ocr tesseract-ocr-eng`. On Windows, install
+  Tesseract with English language data and add its installation folder to PATH.
+  Check that `tesseract --version` works and `tesseract --list-langs` includes
+  `eng`. Use `--ocr hybrid` to select Hybrid
   at startup. **Tesseract language**
   also applies to Hybrid. The review panel flags potentially hidden bars.
 - **Bar orientation:** leave **Auto** selected, or choose **Vertical** or
@@ -72,11 +74,19 @@ troubleshooting, and size comparisons.
 
 ## Tests
 
-Install pytest in the app environment, then run the tests from the repository
+Install pytest in the app environment to run the app tests from the repository
 root:
 
 ```bash
 .venv/bin/python -m pip install pytest
+.venv/bin/python -m pytest tests/gradio
+```
+
+The full suite also tests Gemma with real processor packages. Install the
+optional VLM app dependencies before running it:
+
+```bash
+.venv/bin/python -m pip install -e '.[vlm-app]'
 .venv/bin/python -m pytest
 ```
 
@@ -97,8 +107,7 @@ The standalone detector defaults to [the vertical-bar checkpoint](models/yolo_vb
 pass `--weights models/yolo_bars_hv/best.pt` for both bar orientations.
 
 ```bash
-.venv/bin/python -m src.baseline.yolo_bars predict --image chart.png \
-  --output-dir output/demo --imgsz 960
+.venv/bin/python -m src.baseline.yolo_bars predict --image chart.png --output-dir output/demo --imgsz 960
 ```
 
 `predict`, `evaluate`, and `validate` accept `--imgsz` (default 640, maximum 1280).
@@ -108,8 +117,7 @@ Evaluation records the requested size in `metrics.json`.
 `--engine tesseract` to select Tesseract.
 
 ```bash
-.venv/bin/python -m src.ocr --image chart.png \
-  --detections output/demo/chart_detections.json --output output/demo/chart_ocr.json
+.venv/bin/python -m src.ocr --image chart.png --detections output/demo/chart_detections.json --output output/demo/chart_ocr.json
 ```
 
 **Generate tactile SVGs:** the image pipeline uses the vertical + horizontal
@@ -119,8 +127,7 @@ two selections.
 It prompts for missing text or reports why a chart cannot be reconstructed.
 
 ```bash
-.venv/bin/python -m src.tactile.pipeline --image chart.png \
-  --output output/tactile/chart.svg
+.venv/bin/python -m src.tactile.pipeline --image chart.png --output output/tactile/chart.svg
 ```
 
 The pipeline picks the bar direction automatically. When the detector's
@@ -132,8 +139,7 @@ consistent direction, not detection correctness.
 To try the layout without detection or OCR dependencies:
 
 ```bash
-.venv/bin/python -m src.tactile --chart tests/fixtures/tactile/books_by_grade.json \
-  --output output/tactile/books_by_grade.svg --show-print
+.venv/bin/python -m src.tactile --chart tests/fixtures/tactile/books_by_grade.json --output output/tactile/books_by_grade.svg --show-print
 ```
 
 ## Results and documentation
