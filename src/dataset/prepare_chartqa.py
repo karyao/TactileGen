@@ -19,7 +19,7 @@ from typing import Any
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from src.contracts import CLASS_IDS, CLASS_NAMES
+from src.contracts import CLASS_NAMES
 from src.dataset.prepare_plotqa import png_size, yolo_row
 
 

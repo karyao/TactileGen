@@ -9,7 +9,6 @@ import tempfile
 import unittest
 from unittest import mock
 from unittest.mock import patch
-from xml.etree import ElementTree
 import xml.etree.ElementTree as ElementTree
 from zipfile import ZipFile
 
@@ -48,7 +47,7 @@ from src.tactile.braille import (
     to_braille,
     to_unicode,
 )
-from src.tactile.constants import BAR_MIN_WIDTH, DOT_DIAMETER, DOT_PITCH, GUIDE_DOTS_MIN
+from src.tactile.constants import DOT_DIAMETER, DOT_PITCH, GUIDE_DOTS_MIN
 from src.tactile.generation import GenerationError, cleanup_generation, generate_tactile_artifacts
 from src.tactile.keys import abbreviation_keys, is_valid_abbreviation_key, numeric_keys
 from src.tactile.layout import (
@@ -60,8 +59,6 @@ from src.tactile.layout import (
     Line,
 )
 from src.tactile.layout_hbar import layout_horizontal_bar_chart, layout_horizontal_bar_chart_pages
-from src.tactile.rules import RULES, Violation, check_layout
-from src.tactile.svg import render_svg
 
 
 # Tactile
