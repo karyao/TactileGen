@@ -11,9 +11,12 @@ Chart image → YOLO detections → orientation gate → OCR → chart data → 
 
 ## Set up and run the app
 
-Install Git and Python 3.12 first. The detector checkpoint and an example chart
-are included in the repository; you do not need to download a dataset. Start in
-a terminal and keep it open while using the app.
+Install Git and Python 3.12. The repository includes a
+[detector checkpoint](models/yolo_bars_hv/best.pt) and an
+[example chart](tests/fixtures/contracts/val/example.png); no dataset download
+is needed. Run the block for your shell in a terminal. If you already have the
+repository, open a terminal in its root and start at the virtual environment
+command.
 
 On macOS or Linux:
 
@@ -35,72 +38,94 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m src.gradio_app
 ```
 
-If you already cloned the repository, start with `cd TactileGen` from its parent
-directory. Run later commands from the repository root. The commands use the
-environment's Python directly, so activation is not required.
-In the commands below, Windows users can replace `.venv/bin/python` with
-`.\.venv\Scripts\python.exe`.
+Keep the terminal open and visit the URL it prints, normally
+`http://127.0.0.1:7860`. In **Detector + OCR**, choose **Example chart** and
+**Analyze chart**. Check the text and values, then select
+**Generate tactile graphic**. You can also upload your own chart. The first
+RapidOCR analysis may download OCR models.
 
-Open the local URL printed in the terminal (normally `http://127.0.0.1:7860`).
-Choose **Example chart**, then **Analyze chart**. Review its text and values
-before generating a tactile SVG. You can also upload your own chart. The first
-RapidOCR analysis may download OCR models and take longer.
+### Optional settings
 
-- **OCR:** RapidOCR is the default and may download models on first use. Choose
-  RapidOCR, Tesseract, or Hybrid in the **OCR engine** dropdown. Hybrid runs both
-  engines. Tesseract and Hybrid require the Tesseract executable and language
-  data, installed separately from the Python package. On macOS with Homebrew,
-  run `brew install tesseract`; on Ubuntu/Debian, run
+- **OCR:** RapidOCR is the default. Tesseract and Hybrid need the Tesseract
+  program and language data in addition to the Python package. On macOS with
+  Homebrew, run `brew install tesseract`; on Ubuntu/Debian, run
   `sudo apt-get install tesseract-ocr tesseract-ocr-eng`. On Windows, install
-  Tesseract with English language data and add its installation folder to PATH.
-  Check that `tesseract --version` works and `tesseract --list-langs` includes
-  `eng`. Use `--ocr hybrid` to select Hybrid
-  at startup. **Tesseract language**
-  also applies to Hybrid. The review panel flags potentially hidden bars.
-- **Bar orientation:** leave **Auto** selected, or choose **Vertical** or
-  **Horizontal** and analyze again if the direction is unclear. The result shows
-  the selected direction, automatic/manual source, and suppressed detection count.
-  Changing this preference clears prior review and generated outputs; **Clear**
-  restores Auto. A manual choice requires usable detections in that direction.
+  Tesseract with English data and add its folder to PATH. Check that
+  `tesseract --version` works and `tesseract --list-langs` includes `eng`.
+  Choose the engine in the **OCR engine** dropdown, or start with `--ocr hybrid`.
+  Hybrid uses both engines. **Tesseract language** also applies to Hybrid.
+- **Bar orientation:** Keep **Auto** unless the bar direction is wrong. Choose
+  **Vertical** or **Horizontal**, then analyze again. This clears the previous
+  review and SVG. **Clear** restores Auto. A manual choice needs detections in
+  that direction.
 - **Detection size:** choose **640**, **960**, or **1280** under **Advanced settings**,
   or start with `--imgsz 960`. The default is 640; the maximum is 1280. Larger
   sizes may help with small elements but use more memory and take longer.
 - **Diagnostics:** download the ZIP under **Analysis details** and open `report.md`.
   Save it before starting another analysis or clearing the form.
 
-The app uses [the vertical + horizontal checkpoint](models/yolo_bars_hv/best.pt).
-See the [diagnostics guide](docs/analysis_diagnostics.md) for setup,
+See the [diagnostics guide](docs/analysis_diagnostics.md) for reports,
 troubleshooting, and size comparisons.
 
 ## Tests
 
-Install pytest in the app environment to run the app tests from the repository
-root:
+After setting up the app, run its tests from the repository root.
+
+On macOS or Linux:
 
 ```bash
 .venv/bin/python -m pip install pytest
 .venv/bin/python -m pytest tests/gradio
 ```
 
-The full suite also tests Gemma with real processor packages. Install the
-optional VLM app dependencies before running it:
+On Windows PowerShell:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install pytest
+.\.venv\Scripts\python.exe -m pytest tests/gradio
+```
+
+To run the full suite, including Gemma processor tests, install the optional
+VLM app dependencies first.
+
+On macOS or Linux:
 
 ```bash
-.venv/bin/python -m pip install -e '.[vlm-app]'
+.venv/bin/python -m pip install -e '.[vlm-app]' pytest
 .venv/bin/python -m pytest
+```
+
+On Windows PowerShell:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[vlm-app]" pytest
+.\.venv\Scripts\python.exe -m pytest
 ```
 
 ## Command-line tools
 
-For CLI-only use, create the environment as above and install the OCR and model
-dependencies instead of the app dependencies:
+For CLI use without Gradio, clone the repository and create the virtual
+environment as shown above. Install the OCR and model extras in place of the
+app extra. If you already installed `.[app]`, skip this step: it includes
+both sets of dependencies.
+
+On macOS or Linux:
 
 ```bash
 .venv/bin/python -m pip install -e '.[ocr,model]'
 ```
 
-Gradio is optional. Replace `chart.png` with your image, or use
-`tests/fixtures/contracts/val/example.png` to try the detector.
+On Windows PowerShell:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[ocr,model]"
+```
+
+The examples below use macOS/Linux commands. In PowerShell, replace
+`.venv/bin/python` with `.\.venv\Scripts\python.exe`. Each command is one line
+so it can run in either shell. Replace `chart.png` with your image; the
+repository also includes `tests/fixtures/contracts/val/example.png` for a
+detector trial.
 
 **Detect chart elements:** writes detection JSON and an annotated PNG.
 The standalone detector defaults to [the vertical-bar checkpoint](models/yolo_vbars/best.pt);
