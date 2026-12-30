@@ -9,24 +9,51 @@ Generated graphics still need review before embossing.
 Chart image → YOLO detections → orientation gate → OCR → chart data → tactile SVG
 ```
 
-## Run the app
+## Set up and run the app
 
-Use Python 3.12 and run these commands from the repository root:
+Install Git and Python 3.12 first. The detector checkpoint and an example chart
+are included in the repository; you do not need to download a dataset. Start in
+a terminal and keep it open while using the app.
+
+On macOS or Linux:
 
 ```bash
+git clone https://github.com/karyao/TactileGen.git
+cd TactileGen
 python3.12 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e '.[app]'
-python -m src.gradio_app
+.venv/bin/python -m pip install -e '.[app]'
+.venv/bin/python -m src.gradio_app
 ```
 
-Open the local URL printed in the terminal. Upload a chart, analyze it, review
-its text and values, and generate tactile SVGs.
+On Windows PowerShell:
+
+```powershell
+git clone https://github.com/karyao/TactileGen.git
+cd TactileGen
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[app]"
+.\.venv\Scripts\python.exe -m src.gradio_app
+```
+
+If you already cloned the repository, start with `cd TactileGen` from its parent
+directory. Run later commands from the repository root. The commands use the
+environment's Python directly, so activation is not required.
+In the commands below, Windows users can replace `.venv/bin/python` with
+`.\.venv\Scripts\python.exe`.
+
+Open the local URL printed in the terminal (normally `http://127.0.0.1:7860`).
+Choose **Example chart**, then **Analyze chart**. Review its text and values
+before generating a tactile SVG. You can also upload your own chart. The first
+RapidOCR analysis may download OCR models and take longer.
 
 - **OCR:** RapidOCR is the default and may download models on first use. Choose
   RapidOCR, Tesseract, or Hybrid in the **OCR engine** dropdown. Hybrid runs both
   engines. Tesseract and Hybrid require the Tesseract executable and language
-  packs; use `--ocr hybrid` to select Hybrid at startup. **Tesseract language**
+  data, installed separately from the Python package. On macOS with Homebrew,
+  run `brew install tesseract`; on Ubuntu/Debian, run
+  `sudo apt-get install tesseract-ocr tesseract-ocr-eng`. Check that
+  `tesseract --list-langs` includes `eng`. Use `--ocr hybrid` to select Hybrid
+  at startup. **Tesseract language**
   also applies to Hybrid. The review panel flags potentially hidden bars.
 - **Bar orientation:** leave **Auto** selected, or choose **Vertical** or
   **Horizontal** and analyze again if the direction is unclear. The result shows
@@ -45,15 +72,23 @@ troubleshooting, and size comparisons.
 
 ## Tests
 
-From the repository root, run:
+Install pytest in the app environment, then run the tests from the repository
+root:
 
 ```bash
-python3.12 -m pytest
+.venv/bin/python -m pip install pytest
+.venv/bin/python -m pytest
 ```
 
 ## Command-line tools
 
-For CLI-only use, run `python -m pip install -e '.[ocr,model]'`;
+For CLI-only use, create the environment as above and install the OCR and model
+dependencies instead of the app dependencies:
+
+```bash
+.venv/bin/python -m pip install -e '.[ocr,model]'
+```
+
 Gradio is optional. Replace `chart.png` with your image, or use
 `tests/fixtures/contracts/val/example.png` to try the detector.
 
@@ -62,7 +97,7 @@ The standalone detector defaults to [the vertical-bar checkpoint](models/yolo_vb
 pass `--weights models/yolo_bars_hv/best.pt` for both bar orientations.
 
 ```bash
-python -m src.baseline.yolo_bars predict --image chart.png \
+.venv/bin/python -m src.baseline.yolo_bars predict --image chart.png \
   --output-dir output/demo --imgsz 960
 ```
 
@@ -73,7 +108,7 @@ Evaluation records the requested size in `metrics.json`.
 `--engine tesseract` to select Tesseract.
 
 ```bash
-python -m src.ocr --image chart.png \
+.venv/bin/python -m src.ocr --image chart.png \
   --detections output/demo/chart_detections.json --output output/demo/chart_ocr.json
 ```
 
@@ -84,7 +119,7 @@ two selections.
 It prompts for missing text or reports why a chart cannot be reconstructed.
 
 ```bash
-python -m src.tactile.pipeline --image chart.png \
+.venv/bin/python -m src.tactile.pipeline --image chart.png \
   --output output/tactile/chart.svg
 ```
 
@@ -97,7 +132,7 @@ consistent direction, not detection correctness.
 To try the layout without detection or OCR dependencies:
 
 ```bash
-python -m src.tactile --chart tests/fixtures/tactile/books_by_grade.json \
+.venv/bin/python -m src.tactile --chart tests/fixtures/tactile/books_by_grade.json \
   --output output/tactile/books_by_grade.svg --show-print
 ```
 
